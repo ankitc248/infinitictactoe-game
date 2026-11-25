@@ -1,38 +1,35 @@
 # infinitictactoe
 
-Infinite tic-tac-toe. Each player keeps three marks. The fourth placement removes that player's oldest mark, then three adjacent marks in a line wins.
+Play at [https://upbeat-goldfinch-934.convex.site](https://upbeat-goldfinch-934.convex.site).
 
-Solo play, including the search opponent, works with no accounts and no backend. The generative opponent is a small model that downloads to the phone the first time you choose it. Online rooms use Convex, and that URL is left blank until you add it.
+A 3 by 3 tic-tac-toe game. Each player keeps three marks. The fourth placement removes that player's oldest mark first, and the mark about to disappear is dimmer. Three in a row wins.
 
-## Run
+Each turn lasts 5 seconds. If the time runs out, that turn is skipped. Finished rounds add to a W and L tally beside the turn counter. **Go again** keeps the tally. **New game** starts it over.
+
+## Play
+
+- **Play vs AI** works with no account. Easy and Hard search locally. Generative downloads a small model to this device the first time, then falls back to Hard if it cannot answer.
+- **Play vs Player** hosts a room. Share the code or the QR with the other player, then start. On one computer, join from a private window so the two tabs are different players.
+
+## Run locally
 
 ```bash
 npm install
-npm test
+cp .env.example .env
 npm run dev
 ```
 
-Open the printed local URL. Play vs AI works immediately.
-
-## Fill in later
-
-Copy `.env.example` to `.env` if you do not already have one.
-
-`VITE_CONVEX_URL` — from `npx convex dev` after you sign in to Convex. Until this is set, Create room and Join explain that online play is waiting on it.
-
-The local model id lives in `shared/ai/model` via `LOCAL_MODEL_ID` in `shared/ai/prompt.ts`. The default is `Qwen2.5-0.5B-Instruct-q4f16_1-MLC`. The first generative game downloads the weights into the browser. They are not part of the service-worker cache.
-
-## Online setup, when you are ready
-
-```bash
-npx convex dev
-```
-
-Paste the deployment URL into `.env`, then restart `npm run dev`. Convex generates `convex/_generated` on that first run. The room document stores the whole match in a `game` JSON blob.
-
-## Checks
+Solo play works with an empty `VITE_CONVEX_URL`. Online rooms need the Convex URL from `npx convex dev`.
 
 ```bash
 npm test
 npm run build
 ```
+
+## Deploy
+
+```bash
+npm run deploy
+```
+
+That pushes the Convex backend and publishes the site. The live app is [https://upbeat-goldfinch-934.convex.site](https://upbeat-goldfinch-934.convex.site).

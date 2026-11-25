@@ -9,6 +9,7 @@ import { usePlayer } from "../composables/usePlayer"
 import { getClient, roomApi, type RoomSnapshot } from "../net/convexClient"
 import { friendlyError } from "../net/friendlyError"
 import { joinLink } from "../../shared/join"
+import { TURN_LIMIT_MS } from "../../shared/rules/apply"
 import { playerById, readDeadline, readMarks, readPlayers, readStatus, readTurn, readWinner } from "../../shared/rules/read"
 
 const props = defineProps<{ joining: boolean }>()
@@ -18,6 +19,10 @@ const { playerId, displayName } = usePlayer()
 
 const room = ref<RoomSnapshot>(null)
 const error = ref("")
+const youWins = ref(0)
+const youLosses = ref(0)
+const oppWins = ref(0)
+const oppLosses = ref(0)
 const qr = ref("")
 const pending = ref(false)
 const now = ref(Date.now())
@@ -28,6 +33,8 @@ let heart = 0
 let clock = 0
 let joined = false
 let timeoutPending = false
+let scored = false
+const SCORE_KEY = "infinitictactoe.round-score"
 
 const game = computed(() => room.value?.game ?? { status: "lobby", players: [], marks: [] })
 const me = computed(() => playerById(game.value, playerId))
@@ -46,7 +53,9 @@ const seconds = computed(() => {
   if (status.value !== "active") return null
   const deadline = readDeadline(game.value)
   if (deadline === null) return null
-  return Math.max(0, Math.ceil((deadline - now.value) / 1000))
+  const left = Math.ceil((deadline - now.value) / 1000)
+  if (left <= 0) return null
+  return Math.min(TURN_LIMIT_MS / 1000, left)
 })
 const headline = computed(() => {
   if (!room.value && !error.value) return "Looking for the room"
@@ -54,6 +63,25 @@ const headline = computed(() => {
   if (opponent.value && away.value) return "Player left"
   if (status.value === "lobby") return me.value?.seat === "X" ? "Player has not joined yet" : "Waiting for the host"
   return me.value?.seat === readTurn(game.value) ? "Your turn" : "Opp's turn"
+})
+
+restoreScore(code.value)
+
+watch(winner, (value) => {
+  if (!value || !me.value) {
+    if (!value) scored = false
+    return
+  }
+  if (scored) return
+  scored = true
+  if (value === me.value.seat) {
+    youWins.value += 1
+    oppLosses.value += 1
+  } else {
+    youLosses.value += 1
+    oppWins.value += 1
+  }
+  saveScore(code.value)
 })
 
 onMounted(() => {
@@ -71,6 +99,7 @@ onUnmounted(() => {
 })
 
 watch(code, (value) => {
+  restoreScore(value)
   void follow(value)
 })
 
@@ -171,12 +200,70 @@ async function forfeit() {
   }
 }
 
-async function rematch() {
+function saveScore(roomCode: string) {
+  sessionStorage.setItem(
+    SCORE_KEY,
+    JSON.stringify({
+      code: roomCode,
+      wins: youWins.value,
+      losses: youLosses.value,
+      oppWins: oppWins.value,
+      oppLosses: oppLosses.value,
+      scored,
+    }),
+  )
+}
+
+function restoreScore(roomCode: string) {
+  scored = false
+  youWins.value = 0
+  youLosses.value = 0
+  oppWins.value = 0
+  oppLosses.value = 0
+  const raw = sessionStorage.getItem(SCORE_KEY)
+  if (!raw) return
+  try {
+    const saved = JSON.parse(raw) as {
+      code?: string
+      wins?: number
+      losses?: number
+      oppWins?: number
+      oppLosses?: number
+      scored?: boolean
+    }
+    if (saved.code !== roomCode) return
+    youWins.value = saved.wins ?? 0
+    youLosses.value = saved.losses ?? 0
+    oppWins.value = saved.oppWins ?? 0
+    oppLosses.value = saved.oppLosses ?? 0
+    scored = saved.scored === true
+  } catch {
+    sessionStorage.removeItem(SCORE_KEY)
+  }
+}
+
+async function goAgain() {
+  saveScore(code.value)
+  await rematch(true)
+}
+
+async function newGame() {
+  sessionStorage.removeItem(SCORE_KEY)
+  youWins.value = 0
+  youLosses.value = 0
+  oppWins.value = 0
+  oppLosses.value = 0
+  scored = false
+  await rematch(false)
+}
+
+async function rematch(keepScore: boolean) {
   const client = getClient()
   if (!client) return
   pending.value = true
   try {
     const next = await client.mutation(roomApi.rematch, { code: code.value, playerId })
+    if (keepScore) saveScore(next.code)
     await router.push({ name: "room", params: { code: next.code } })
   } catch (err) {
     error.value = friendlyError(err, "Could not rematch")
@@ -205,7 +292,8 @@ async function rematch() {
         <div v-if="winner" class="outcome" :class="winner === me?.seat ? 'win' : 'loss'">
           <p class="outcome-title">{{ winner === me?.seat ? "You win" : "You lose" }}</p>
           <div class="outcome-actions">
-            <button type="button" class="cta" :disabled="pending" @click="rematch">New game</button>
+            <button type="button" class="cta" :disabled="pending" @click="goAgain">Go again</button>
+            <button type="button" class="secondary" :disabled="pending" @click="newGame">New game</button>
             <button type="button" class="secondary" @click="router.push({ name: 'home' })">Home</button>
           </div>
         </div>
@@ -214,7 +302,11 @@ async function rematch() {
         <JoinCode :code="code" :qr="qr" />
       </section>
       <aside class="side card stack">
-        <p v-if="status !== 'lobby'" class="turn-count">Turn {{ turnNumber }}</p>
+        <div v-if="status !== 'lobby'" class="scoreline">
+          <p class="score"><b>{{ youWins }}</b>W <b>{{ youLosses }}</b>L</p>
+          <p class="turn-count">Turn {{ turnNumber }}</p>
+          <p class="score right"><b>{{ oppWins }}</b>W <b>{{ oppLosses }}</b>L</p>
+        </div>
         <button v-if="status === 'active'" type="button" class="secondary" :disabled="pending" @click="forfeit">Forfeit</button>
         <p v-if="error" class="error">{{ error }}</p>
         <button v-if="status === 'lobby' && me?.seat === 'X'" type="button" class="cta" :disabled="pending" @click="start">Start</button>

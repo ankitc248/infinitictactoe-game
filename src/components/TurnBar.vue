@@ -25,7 +25,7 @@ defineProps<{
       </template>
       <template v-else>
         <span>{{ status }}</span>
-        <span v-if="seconds !== null && seconds !== undefined" class="turn-timer" :class="{ low: seconds <= 2 }">{{ seconds }}s</span>
+        <span v-if="seconds" class="turn-timer" :class="{ low: seconds <= 2 }">{{ seconds }}s</span>
       </template>
     </p>
     <p class="who right" :class="rightSymbol === 'O' ? 'o' : 'x'">

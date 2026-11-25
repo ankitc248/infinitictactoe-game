@@ -47,7 +47,9 @@ function paint(time = 0) {
     const shift = row % 2 === 0 ? 0 : gap / 2
     for (let col = 0, x = -gap + shift; x < width + gap; x += gap, col += 1) {
       const along = x / Math.max(width, 1)
-      const waveY = mid - Math.sin(along * Math.PI * 4 + phase) * amp
+      const sine = Math.sin(along * Math.PI * 4 + phase)
+      const peak = 0.82 + 0.18 * Math.sin(along * Math.PI * 2 + phase * 0.2)
+      const waveY = mid - sine * amp * (sine > 0 ? peak : 1)
       if (y < waveY) continue
       drawMark(ctx, x, y, radius, (row + col) % 2 === 0 ? "X" : "O")
     }

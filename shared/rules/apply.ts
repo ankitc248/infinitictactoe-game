@@ -175,9 +175,9 @@ function timeout(game: GameBlob, action: TimeoutAction, now: number): ApplyResul
   const deadline = typeof game.turnDeadline === "number" ? game.turnDeadline : null
   if (deadline === null || now + 300 < deadline) return { game, error: "There's still time" }
   const seat = readTurn(game)
-  game.winner = seat === "X" ? "O" : "X"
-  game.status = "finished"
-  game.turnDeadline = null
+  game.turn = seat === "X" ? "O" : "X"
+  game.winner = null
+  game.turnDeadline = now + TURN_LIMIT_MS
   return { game }
 }
 

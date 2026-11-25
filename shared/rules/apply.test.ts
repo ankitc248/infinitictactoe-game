@@ -166,7 +166,7 @@ describe("apply", () => {
     expect(readDeadline(started.game)).toBe(now + TURN_LIMIT_MS)
   })
 
-  it("gives the match away when the 5 second turn runs out", () => {
+  it("skips the turn when the 5 second clock runs out", () => {
     const game = freshMatch(
       [
         { playerId: "x", name: "Xer", seat: "X", lastSeenAt: now },
@@ -176,10 +176,11 @@ describe("apply", () => {
       now,
     )
     expect(apply(game, { type: "timeout", playerId: "o" }, now + TURN_LIMIT_MS - 301).error).toBe("There's still time")
-    const lost = apply(game, { type: "timeout", playerId: "o" }, now + TURN_LIMIT_MS)
-    expect(lost.error).toBeUndefined()
-    expect(readWinner(lost.game)).toBe("O")
-    expect(readStatus(lost.game)).toBe("finished")
-    expect(readDeadline(lost.game)).toBeNull()
+    const skipped = apply(game, { type: "timeout", playerId: "o" }, now + TURN_LIMIT_MS)
+    expect(skipped.error).toBeUndefined()
+    expect(readWinner(skipped.game)).toBeNull()
+    expect(readStatus(skipped.game)).toBe("active")
+    expect(readTurn(skipped.game)).toBe("O")
+    expect(readDeadline(skipped.game)).toBe(now + TURN_LIMIT_MS * 2)
   })
 })
