@@ -11,6 +11,8 @@ const refs = {
   join: makeFunctionReference<"mutation">("game:join"),
   start: makeFunctionReference<"mutation">("game:start"),
   place: makeFunctionReference<"mutation">("game:place"),
+  forfeit: makeFunctionReference<"mutation">("game:forfeit"),
+  timeout: makeFunctionReference<"mutation">("game:timeout"),
   heartbeat: makeFunctionReference<"mutation">("game:heartbeat"),
   rematch: makeFunctionReference<"mutation">("game:rematch"),
 }

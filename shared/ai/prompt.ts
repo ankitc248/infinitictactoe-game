@@ -14,7 +14,9 @@ export function buildPrompt(game: GameBlob, symbol: Symbol, cells: ChosenMove[],
     : "empty"
   const menu = cells.map((cell, index) => `${index}: (${cell.x},${cell.y})`).join("\n")
   return [
-    `You play ${symbol} in infinite tic-tac-toe.`,
+    rules.boardSize
+      ? `You play ${symbol} on a ${rules.boardSize} by ${rules.boardSize} board. Columns and rows are numbered from 0.`
+      : `You play ${symbol} in infinite tic-tac-toe.`,
     `Each player keeps at most ${rules.maxMarksPerPlayer} marks. Placing another removes that player's oldest mark first.`,
     `${rules.winLength} adjacent marks in a horizontal, vertical, or diagonal line wins.`,
     `Persona: ${persona}`,

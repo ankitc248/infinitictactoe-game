@@ -22,12 +22,14 @@ export type Rules = {
   winLength: number
   maxMarksPerPlayer: number
   refresh: string
+  boardSize: number | null
 }
 
 export const DEFAULT_RULES: Rules = {
   winLength: 3,
   maxMarksPerPlayer: 3,
   refresh: "oldest-own",
+  boardSize: null,
 }
 
 export type GameBlob = Record<string, unknown>
@@ -41,10 +43,12 @@ export function readRules(game: GameBlob): Rules {
   const winLength = numberOr(raw.winLength, DEFAULT_RULES.winLength)
   const maxMarksPerPlayer = numberOr(raw.maxMarksPerPlayer, DEFAULT_RULES.maxMarksPerPlayer)
   const refresh = typeof raw.refresh === "string" ? raw.refresh : DEFAULT_RULES.refresh
+  const boardSize = numberOr(raw.boardSize, Number.NaN)
   return {
     winLength: Math.max(2, Math.floor(winLength)),
     maxMarksPerPlayer: Math.max(1, Math.floor(maxMarksPerPlayer)),
     refresh,
+    boardSize: Number.isFinite(boardSize) && boardSize >= 1 ? Math.floor(boardSize) : null,
   }
 }
 
@@ -64,6 +68,10 @@ export function readWinner(game: GameBlob): Symbol | null {
 
 export function readVersion(game: GameBlob): number {
   return numberOr(game.version, 0)
+}
+
+export function readDeadline(game: GameBlob): number | null {
+  return typeof game.turnDeadline === "number" && Number.isFinite(game.turnDeadline) ? game.turnDeadline : null
 }
 
 export function readMarks(game: GameBlob): Mark[] {

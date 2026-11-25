@@ -18,11 +18,11 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["favicon.svg", "icons/icon-192.png", "icons/icon-512.png"],
       manifest: {
-        name: "Infiintactoe",
-        short_name: "Infiintactoe",
+        name: "infinitictactoe",
+        short_name: "infinitictactoe",
         description: "Infinite tic-tac-toe. Three marks each, then the oldest fades.",
-        theme_color: "#1d3c5a",
-        background_color: "#f3ecdf",
+        theme_color: "#000000",
+        background_color: "#000000",
         display: "standalone",
         start_url: "/",
         icons: [

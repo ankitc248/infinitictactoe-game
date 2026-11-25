@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { apply, createGame, freshMatch, hasLine } from "./apply"
-import { readMarks, readRules, readStatus, readTurn, readWinner, type Mark } from "./read"
+import { apply, createGame, freshMatch, TURN_LIMIT_MS, hasLine } from "./apply"
+import { readDeadline, readMarks, readRules, readStatus, readTurn, readWinner, type Mark } from "./read"
 
 const now = 1_700_000_000_000
 
@@ -126,7 +126,29 @@ describe("apply", () => {
       winLength: 3,
       maxMarksPerPlayer: 3,
       refresh: "oldest-own",
+      boardSize: null,
     })
+  })
+
+  it("rejects a mark outside a 3 by 3 board", () => {
+    const game = freshMatch(
+      [
+        { playerId: "x", name: "Xer", seat: "X", lastSeenAt: now },
+        { playerId: "o", name: "Ona", seat: "O", lastSeenAt: now },
+      ],
+      { boardSize: 3 },
+    )
+    const result = apply(game, { type: "place", x: 3, y: 0, playerId: "x" }, now)
+    expect(result.error).toBe("That cell is off the board")
+    expect(readMarks(result.game)).toHaveLength(0)
+  })
+
+  it("gives the match to the other player on forfeit", () => {
+    const game = match()
+    const result = apply(game, { type: "forfeit", playerId: "x" }, now)
+    expect(result.error).toBeUndefined()
+    expect(readWinner(result.game)).toBe("O")
+    expect(readStatus(result.game)).toBe("finished")
   })
 
   it("opens a lobby, seats the guest, and starts", () => {
@@ -134,8 +156,30 @@ describe("apply", () => {
       players: [{ playerId: "x", name: "Xer", seat: "X", lastSeenAt: now }],
     })
     game = apply(game, { type: "join", playerId: "o", name: "Ona" }, now).game
-    expect(apply(game, { type: "join", playerId: "z", name: "Zap" }, now).error).toBe("Room is full")
+    expect(apply(game, { type: "join", playerId: "z", name: "Zap" }, now).error).toBe("This room is full")
+    const alone = createGame({
+      players: [{ playerId: "x", name: "Xer", seat: "X", lastSeenAt: now }],
+    })
+    expect(apply(alone, { type: "start", playerId: "x" }, now).error).toBe("Player has not joined yet")
     const started = apply(game, { type: "start", playerId: "x" }, now)
     expect(readStatus(started.game)).toBe("active")
+    expect(readDeadline(started.game)).toBe(now + TURN_LIMIT_MS)
+  })
+
+  it("gives the match away when the 5 second turn runs out", () => {
+    const game = freshMatch(
+      [
+        { playerId: "x", name: "Xer", seat: "X", lastSeenAt: now },
+        { playerId: "o", name: "Ona", seat: "O", lastSeenAt: now },
+      ],
+      undefined,
+      now,
+    )
+    expect(apply(game, { type: "timeout", playerId: "o" }, now + TURN_LIMIT_MS - 301).error).toBe("There's still time")
+    const lost = apply(game, { type: "timeout", playerId: "o" }, now + TURN_LIMIT_MS)
+    expect(lost.error).toBeUndefined()
+    expect(readWinner(lost.game)).toBe("O")
+    expect(readStatus(lost.game)).toBe("finished")
+    expect(readDeadline(lost.game)).toBeNull()
   })
 })

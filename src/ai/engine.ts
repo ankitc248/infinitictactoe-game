@@ -8,21 +8,26 @@ type Progress = { progress: number; text: string }
 let worker: Worker | null = null
 
 export function chooseSearch(game: GameBlob, symbol: Symbol, strength: Strength): Promise<ChosenMove> {
-  const fallback = () => chooseSearchMove(game, symbol, strength === "hard" ? "easy" : strength)
-  if (typeof Worker === "undefined") return Promise.resolve(chooseSearchMove(game, symbol, strength))
+  const plain = JSON.parse(JSON.stringify(game)) as GameBlob
+  const fallback = () => chooseSearchMove(plain, symbol, strength === "hard" ? "easy" : strength)
+  if (typeof Worker === "undefined") return Promise.resolve(chooseSearchMove(plain, symbol, strength))
   return new Promise((resolve) => {
-    const current = worker ?? new Worker(new URL("./searchWorker.ts", import.meta.url), { type: "module" })
-    worker = current
-    const timer = window.setTimeout(() => {
-      current.removeEventListener("message", onMessage)
+    try {
+      const current = worker ?? new Worker(new URL("./searchWorker.ts", import.meta.url), { type: "module" })
+      worker = current
+      const timer = window.setTimeout(() => {
+        current.removeEventListener("message", onMessage)
+        resolve(fallback())
+      }, strength === "hard" ? 900 : 400)
+      const onMessage = (event: MessageEvent<ChosenMove>) => {
+        window.clearTimeout(timer)
+        resolve(event.data)
+      }
+      current.addEventListener("message", onMessage, { once: true })
+      current.postMessage({ game: plain, symbol, strength })
+    } catch {
       resolve(fallback())
-    }, strength === "hard" ? 900 : 400)
-    const onMessage = (event: MessageEvent<ChosenMove>) => {
-      window.clearTimeout(timer)
-      resolve(event.data)
     }
-    current.addEventListener("message", onMessage, { once: true })
-    current.postMessage({ game, symbol, strength })
   })
 }
 

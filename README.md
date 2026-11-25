@@ -1,4 +1,4 @@
-# Infiintactoe
+# infinitictactoe
 
 Infinite tic-tac-toe. Each player keeps three marks. The fourth placement removes that player's oldest mark, then three adjacent marks in a line wins.
 

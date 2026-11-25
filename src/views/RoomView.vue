@@ -3,10 +3,13 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import QRCode from "qrcode"
 import BoardCanvas from "../components/BoardCanvas.vue"
+import TurnBar from "../components/TurnBar.vue"
 import JoinCode from "../components/JoinCode.vue"
 import { usePlayer } from "../composables/usePlayer"
 import { getClient, roomApi, type RoomSnapshot } from "../net/convexClient"
-import { playerById, readPlayers, readStatus, readTurn, readWinner } from "../../shared/rules/read"
+import { friendlyError } from "../net/friendlyError"
+import { joinLink } from "../../shared/join"
+import { playerById, readDeadline, readMarks, readPlayers, readStatus, readTurn, readWinner } from "../../shared/rules/read"
 
 const props = defineProps<{ joining: boolean }>()
 const route = useRoute()
@@ -24,6 +27,7 @@ let stop: (() => void) | null = null
 let heart = 0
 let clock = 0
 let joined = false
+let timeoutPending = false
 
 const game = computed(() => room.value?.game ?? { status: "lobby", players: [], marks: [] })
 const me = computed(() => playerById(game.value, playerId))
@@ -31,21 +35,32 @@ const status = computed(() => readStatus(game.value))
 const winner = computed(() => readWinner(game.value))
 const opponent = computed(() => readPlayers(game.value).find((player) => player.playerId !== playerId))
 const away = computed(() => (opponent.value ? now.value - opponent.value.lastSeenAt > 45_000 : false))
+const turnNumber = computed(() => {
+  const played = readMarks(game.value).length
+  return status.value === "finished" ? Math.max(1, played) : played + 1
+})
 const interactive = computed(
   () => status.value === "active" && me.value?.seat === readTurn(game.value) && !pending.value,
 )
+const seconds = computed(() => {
+  if (status.value !== "active") return null
+  const deadline = readDeadline(game.value)
+  if (deadline === null) return null
+  return Math.max(0, Math.ceil((deadline - now.value) / 1000))
+})
 const headline = computed(() => {
   if (!room.value && !error.value) return "Looking for the room"
-  if (winner.value) return `${winner.value} wins`
-  if (status.value === "lobby") return me.value?.seat === "X" ? "Waiting for the other player" : "Waiting for the host"
-  if (away.value) return "Opponent is away"
-  return me.value?.seat === readTurn(game.value) ? "Your turn" : "Opponent's turn"
+  if (winner.value) return ""
+  if (opponent.value && away.value) return "Player left"
+  if (status.value === "lobby") return me.value?.seat === "X" ? "Player has not joined yet" : "Waiting for the host"
+  return me.value?.seat === readTurn(game.value) ? "Your turn" : "Opp's turn"
 })
 
 onMounted(() => {
   clock = window.setInterval(() => {
     now.value = Date.now()
-  }, 5000)
+    void claimTimeout()
+  }, 200)
   void follow(code.value)
 })
 
@@ -75,21 +90,26 @@ async function follow(next: string) {
       await client.mutation(roomApi.join, { code: next, playerId, name: displayName.value })
       await router.replace({ name: "room", params: { code: next } })
     } catch (err) {
-      error.value = err instanceof Error ? err.message : "Could not join"
+      error.value = friendlyError(err, "Could not join")
       return
     }
   }
   stop = client.onUpdate(roomApi.getByCode, { code: next }, (value) => {
     room.value = (value as RoomSnapshot) ?? null
-    if (!room.value) error.value = "Room not found"
+    if (!room.value) error.value = "That room doesn't exist"
+    else if (error.value === "Player has not joined yet" && opponentJoined(room.value.game)) error.value = ""
   })
   heart = window.setInterval(() => {
     void client.mutation(roomApi.heartbeat, { code: next, playerId }).catch(() => undefined)
   }, 20000)
-  qr.value = await QRCode.toDataURL(`${location.origin}${location.pathname}#/join/${next}`, { margin: 1, width: 320 })
+  qr.value = await QRCode.toDataURL(joinLink(next), { margin: 1, width: 320 })
 }
 
 async function start() {
+  if (!opponent.value) {
+    error.value = "Player has not joined yet"
+    return
+  }
   const client = getClient()
   if (!client) return
   pending.value = true
@@ -97,9 +117,29 @@ async function start() {
     await client.mutation(roomApi.start, { code: code.value, playerId })
     error.value = ""
   } catch (err) {
-    error.value = err instanceof Error ? err.message : "Could not start"
+    error.value = friendlyError(err, "Could not start")
   } finally {
     pending.value = false
+  }
+}
+
+function opponentJoined(blob: Record<string, unknown>) {
+  return readPlayers(blob).some((player) => player.playerId !== playerId)
+}
+
+async function claimTimeout() {
+  const deadline = readDeadline(game.value)
+  if (timeoutPending || status.value !== "active" || deadline === null || Date.now() + 50 < deadline) return
+  const client = getClient()
+  if (!client || !me.value) return
+  timeoutPending = true
+  try {
+    await client.mutation(roomApi.timeout, { code: code.value, playerId })
+  } catch (err) {
+    const message = friendlyError(err, "")
+    if (message && message !== "There's still time" && message !== "This match isn't active") error.value = message
+  } finally {
+    timeoutPending = false
   }
 }
 
@@ -111,7 +151,21 @@ async function onPlace(x: number, y: number) {
     await client.mutation(roomApi.place, { code: code.value, playerId, x, y })
     error.value = ""
   } catch (err) {
-    error.value = err instanceof Error ? err.message : "That move was rejected"
+    error.value = friendlyError(err, "That move was rejected")
+  } finally {
+    pending.value = false
+  }
+}
+
+async function forfeit() {
+  const client = getClient()
+  if (!client || status.value !== "active") return
+  pending.value = true
+  try {
+    await client.mutation(roomApi.forfeit, { code: code.value, playerId })
+    error.value = ""
+  } catch (err) {
+    error.value = friendlyError(err, "Could not forfeit")
   } finally {
     pending.value = false
   }
@@ -125,7 +179,7 @@ async function rematch() {
     const next = await client.mutation(roomApi.rematch, { code: code.value, playerId })
     await router.push({ name: "room", params: { code: next.code } })
   } catch (err) {
-    error.value = err instanceof Error ? err.message : "Could not rematch"
+    error.value = friendlyError(err, "Could not rematch")
   } finally {
     pending.value = false
   }
@@ -134,25 +188,37 @@ async function rematch() {
 
 <template>
   <main class="shell match">
-    <header class="row" style="justify-content: space-between">
-      <div>
-        <p class="eyebrow">Online</p>
-        <h1 style="font-size: clamp(2rem, 5vw, 3rem)">{{ headline }}</h1>
-      </div>
-      <button class="secondary" type="button" @click="router.push({ name: 'home' })">Home</button>
+    <header>
+      <TurnBar
+        left-label="You"
+        :left-symbol="me?.seat ?? null"
+        right-label="Opp"
+        :right-symbol="opponent?.seat ?? null"
+        :status="headline"
+        :winner="winner"
+        :seconds="seconds"
+      />
     </header>
     <div class="stage">
-      <BoardCanvas v-if="status !== 'lobby'" :game="game" :interactive="interactive" @place="onPlace" />
+      <div v-if="status !== 'lobby'" class="board-frame">
+        <BoardCanvas :game="game" :interactive="interactive" :preview="me?.seat ?? null" @place="onPlace" />
+        <div v-if="winner" class="outcome" :class="winner === me?.seat ? 'win' : 'loss'">
+          <p class="outcome-title">{{ winner === me?.seat ? "You win" : "You lose" }}</p>
+          <div class="outcome-actions">
+            <button type="button" class="cta" :disabled="pending" @click="rematch">New game</button>
+            <button type="button" class="secondary" @click="router.push({ name: 'home' })">Home</button>
+          </div>
+        </div>
+      </div>
       <section v-else class="card">
         <JoinCode :code="code" :qr="qr" />
       </section>
       <aside class="side card stack">
-        <p v-if="me" class="ages"><span class="dot" :class="me.seat === 'X' ? 'x' : 'o'"></span> You are {{ me.seat }}, {{ me.name }}</p>
-        <p v-if="opponent" class="ages"><span class="dot" :class="opponent.seat === 'X' ? 'x' : 'o'"></span> {{ opponent.name }} is {{ opponent.seat }}</p>
-        <p class="ages"><span class="dot old"></span> Age 1 fades on that player's next turn</p>
+        <p v-if="status !== 'lobby'" class="turn-count">Turn {{ turnNumber }}</p>
+        <button v-if="status === 'active'" type="button" class="secondary" :disabled="pending" @click="forfeit">Forfeit</button>
         <p v-if="error" class="error">{{ error }}</p>
-        <button v-if="status === 'lobby' && me?.seat === 'X'" type="button" :disabled="pending" @click="start">Start</button>
-        <button v-if="winner" type="button" :disabled="pending" @click="rematch">Rematch</button>
+        <button v-if="status === 'lobby' && me?.seat === 'X'" type="button" class="cta" :disabled="pending" @click="start">Start</button>
+        <button v-if="status === 'lobby'" type="button" class="secondary" @click="router.push({ name: 'home' })">Home</button>
       </aside>
     </div>
   </main>

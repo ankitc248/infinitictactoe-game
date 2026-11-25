@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import { ref } from "vue"
 import { useRouter } from "vue-router"
+import JoinDialog from "../components/JoinDialog.vue"
 import { useInstall } from "../composables/useInstall"
 import { usePlayer } from "../composables/usePlayer"
 import { convexUrl, getClient, roomApi } from "../net/convexClient"
+import { friendlyError } from "../net/friendlyError"
 
 const router = useRouter()
-const { name, playerId, displayName } = usePlayer()
-const { canInstall, iosHint, install } = useInstall()
-const code = ref("")
+const { playerId, displayName } = usePlayer()
+const { canInstall, install } = useInstall()
 const error = ref("")
 const busy = ref(false)
+const joinOpen = ref(false)
 
 function playAi() {
   router.push({ name: "ai" })
@@ -20,7 +22,7 @@ async function createRoom() {
   error.value = ""
   const client = getClient()
   if (!client || !convexUrl()) {
-    error.value = "Online rooms need VITE_CONVEX_URL. Solo play works without it."
+    error.value = "Online matches need VITE_CONVEX_URL. Solo play works without it."
     return
   }
   busy.value = true
@@ -28,20 +30,25 @@ async function createRoom() {
     const created = await client.mutation(roomApi.create, { playerId, name: displayName.value })
     await router.push({ name: "room", params: { code: created.code } })
   } catch (err) {
-    error.value = err instanceof Error ? err.message : "Could not create a room"
+    error.value = friendlyError(err, "Could not host a match")
   } finally {
     busy.value = false
   }
 }
 
-function joinRoom() {
-  const digits = code.value.replace(/\D/g, "").slice(0, 6)
+function openJoin() {
+  error.value = ""
+  joinOpen.value = true
+}
+
+function joinRoom(code: string) {
+  const digits = code.replace(/\D/g, "").slice(0, 6)
   if (digits.length !== 6) {
     error.value = "Enter the 6-digit code."
     return
   }
   if (!convexUrl()) {
-    error.value = "Online rooms need VITE_CONVEX_URL. Solo play works without it."
+    error.value = "Online matches need VITE_CONVEX_URL. Solo play works without it."
     return
   }
   router.push({ name: "join", params: { code: digits } })
@@ -52,27 +59,15 @@ function joinRoom() {
   <main class="shell home">
     <header>
       <p class="eyebrow">Three marks, then the oldest fades</p>
-      <h1>Infiintactoe</h1>
-      <p class="lede">An unbounded board. Get three of yours in a row before your oldest mark disappears.</p>
+      <h1>infinitictactoe</h1>
     </header>
-    <label>
-      <span>Your name</span>
-      <input v-model="name" maxlength="16" autocomplete="nickname" placeholder="Player" />
-    </label>
     <div class="stack">
-      <button type="button" @click="playAi">Play vs AI</button>
-      <button type="button" class="secondary" :disabled="busy" @click="createRoom">Create room</button>
+      <button type="button" class="cta" @click="playAi">Play vs AI</button>
+      <button type="button" class="secondary" :disabled="busy" @click="createRoom">Play vs Player (host a match)</button>
+      <button type="button" class="secondary" @click="openJoin">Join match</button>
     </div>
-    <form class="card stack" @submit.prevent="joinRoom">
-      <label>
-        <span>Room code</span>
-        <input v-model="code" inputmode="numeric" maxlength="6" placeholder="6 digits" />
-      </label>
-      <button type="submit" class="secondary">Join</button>
-    </form>
-    <p v-if="error" class="error">{{ error }}</p>
+    <p v-if="error && !joinOpen" class="error">{{ error }}</p>
     <button v-if="canInstall" type="button" class="secondary" @click="install">Add to Home Screen</button>
-    <p v-else-if="iosHint" class="hint">On iPhone, use Share, then Add to Home Screen. After one visit, the AI works offline.</p>
-    <p v-else class="hint">Install the app from the browser menu. After one visit, the search AI works offline.</p>
+    <JoinDialog v-if="joinOpen" :error="error" @close="joinOpen = false" @submit="joinRoom" />
   </main>
 </template>

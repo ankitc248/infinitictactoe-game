@@ -1,4 +1,4 @@
-import { v } from "convex/values"
+import { ConvexError, v } from "convex/values"
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server"
 import { apply, createGame, freshMatch } from "../shared/rules/apply"
 import { isRecord, readPlayers, readStatus, type Player } from "../shared/rules/read"
@@ -25,7 +25,7 @@ export const create = mutation({
       code,
       createdAt: now,
       updatedAt: now,
-      game: createGame({ players }),
+      game: createGame({ players, rules: { boardSize: 3 } }),
     })
     return { code }
   },
@@ -36,7 +36,7 @@ export const join = mutation({
   handler: async (ctx, args) => {
     const room = await roomByCode(ctx, args.code)
     const result = apply(asBlob(room.game), { type: "join", playerId: args.playerId, name: cleanName(args.name) }, Date.now())
-    if (result.error) throw new Error(result.error)
+    if (result.error) throw new ConvexError(result.error)
     await ctx.db.patch(room._id, { game: result.game, updatedAt: Date.now() })
     return { code: room.code }
   },
@@ -47,7 +47,7 @@ export const start = mutation({
   handler: async (ctx, { code, playerId }) => {
     const room = await roomByCode(ctx, code)
     const result = apply(asBlob(room.game), { type: "start", playerId }, Date.now())
-    if (result.error) throw new Error(result.error)
+    if (result.error) throw new ConvexError(result.error)
     await ctx.db.patch(room._id, { game: result.game, updatedAt: Date.now() })
     return { code }
   },
@@ -58,7 +58,29 @@ export const place = mutation({
   handler: async (ctx, { code, playerId, x, y }) => {
     const room = await roomByCode(ctx, code)
     const result = apply(asBlob(room.game), { type: "place", x, y, playerId }, Date.now())
-    if (result.error) throw new Error(result.error)
+    if (result.error) throw new ConvexError(result.error)
+    await ctx.db.patch(room._id, { game: result.game, updatedAt: Date.now() })
+    return { code }
+  },
+})
+
+export const forfeit = mutation({
+  args: { code: v.string(), playerId: v.string() },
+  handler: async (ctx, { code, playerId }) => {
+    const room = await roomByCode(ctx, code)
+    const result = apply(asBlob(room.game), { type: "forfeit", playerId }, Date.now())
+    if (result.error) throw new ConvexError(result.error)
+    await ctx.db.patch(room._id, { game: result.game, updatedAt: Date.now() })
+    return { code }
+  },
+})
+
+export const timeout = mutation({
+  args: { code: v.string(), playerId: v.string() },
+  handler: async (ctx, { code, playerId }) => {
+    const room = await roomByCode(ctx, code)
+    const result = apply(asBlob(room.game), { type: "timeout", playerId }, Date.now())
+    if (result.error) throw new ConvexError(result.error)
     await ctx.db.patch(room._id, { game: result.game, updatedAt: Date.now() })
     return { code }
   },
@@ -80,9 +102,9 @@ export const rematch = mutation({
   handler: async (ctx, { code, playerId }) => {
     const room = await roomByCode(ctx, code)
     const game = asBlob(room.game)
-    if (readStatus(game) !== "finished") throw new Error("The match is still going")
+    if (readStatus(game) !== "finished") throw new ConvexError("This match is still going")
     const players = readPlayers(game)
-    if (!players.some((player) => player.playerId === playerId)) throw new Error("You are not in this match")
+    if (!players.some((player) => player.playerId === playerId)) throw new ConvexError("You're not in this match")
     const now = Date.now()
     const swapped: Player[] = players.map((player) => ({
       ...player,
@@ -124,7 +146,7 @@ async function uniqueCode(ctx: MutationCtx) {
       .unique()
     if (!existing) return code
   }
-  throw new Error("Could not open a room. Try again.")
+  throw new ConvexError("Couldn't open a room. Try again.")
 }
 
 async function roomByCode(ctx: MutationCtx, code: string) {
@@ -132,7 +154,7 @@ async function roomByCode(ctx: MutationCtx, code: string) {
     .query("rooms")
     .withIndex("by_code", (q) => q.eq("code", code))
     .unique()
-  if (!room) throw new Error("Room not found")
+  if (!room) throw new ConvexError("That room doesn't exist")
   return room
 }
 

@@ -17,7 +17,11 @@ export type PlaceAction = { type: "place"; x: number; y: number; playerId: strin
 export type JoinAction = { type: "join"; playerId: string; name: string }
 export type StartAction = { type: "start"; playerId: string }
 export type HeartbeatAction = { type: "heartbeat"; playerId: string }
-export type Action = PlaceAction | JoinAction | StartAction | HeartbeatAction
+export type ForfeitAction = { type: "forfeit"; playerId: string }
+export type TimeoutAction = { type: "timeout"; playerId: string }
+export type Action = PlaceAction | JoinAction | StartAction | HeartbeatAction | ForfeitAction | TimeoutAction
+
+export const TURN_LIMIT_MS = 5000
 
 export type ApplyResult = { game: GameBlob; error?: string }
 
@@ -40,9 +44,10 @@ export function createGame(seed: { players?: Player[]; rules?: Record<string, un
   }
 }
 
-export function freshMatch(players: Player[], rules?: Record<string, unknown>): GameBlob {
+export function freshMatch(players: Player[], rules?: Record<string, unknown>, now = Date.now()): GameBlob {
   const game = createGame({ players, rules })
   game.status = "active"
+  game.turnDeadline = now + TURN_LIMIT_MS
   return game
 }
 
@@ -51,6 +56,8 @@ export function apply(game: GameBlob, action: Action, now: number): ApplyResult 
   if (action.type === "join") return join(next, action, now)
   if (action.type === "start") return start(next, action, now)
   if (action.type === "heartbeat") return heartbeat(next, action, now)
+  if (action.type === "forfeit") return forfeit(next, action, now)
+  if (action.type === "timeout") return timeout(next, action, now)
   return place(next, action, now)
 }
 
@@ -75,12 +82,15 @@ export function hasLine(marks: Mark[], symbol: Symbol, winLength: number): boole
 function place(game: GameBlob, action: PlaceAction, now: number): ApplyResult {
   if (readStatus(game) !== "active") return { game, error: "Match is not active" }
   const player = readPlayers(game).find((item) => item.playerId === action.playerId)
-  if (!player) return { game, error: "You are not in this match" }
-  if (readTurn(game) !== player.seat) return { game, error: "Not your turn" }
+  if (!player) return { game, error: "You're not in this match" }
+  if (readTurn(game) !== player.seat) return { game, error: "It's not your turn" }
 
   const rules = readRules(game)
   const x = Math.trunc(action.x)
   const y = Math.trunc(action.y)
+  if (rules.boardSize !== null && (x < 0 || y < 0 || x >= rules.boardSize || y >= rules.boardSize)) {
+    return { game, error: "That cell is off the board" }
+  }
   let marks = readMarks(game)
 
   if (rules.refresh === "oldest-own") {
@@ -106,19 +116,21 @@ function place(game: GameBlob, action: PlaceAction, now: number): ApplyResult {
   if (hasLine(marks, player.seat, rules.winLength)) {
     game.winner = player.seat
     game.status = "finished"
+    game.turnDeadline = null
     return { game }
   }
 
   game.turn = player.seat === "X" ? "O" : "X"
   game.winner = null
+  game.turnDeadline = now + TURN_LIMIT_MS
   return { game }
 }
 
 function join(game: GameBlob, action: JoinAction, now: number): ApplyResult {
-  if (readStatus(game) !== "lobby") return { game, error: "This room is no longer open" }
+  if (readStatus(game) !== "lobby") return { game, error: "This room has already started" }
   const players = readPlayers(game)
   if (players.some((player) => player.playerId === action.playerId)) return { game }
-  if (players.length >= 2) return { game, error: "Room is full" }
+  if (players.length >= 2) return { game, error: "This room is full" }
   const seat: Symbol = players.some((player) => player.seat === "X") ? "O" : "X"
   const name = action.name.trim().slice(0, 16) || "Player"
   game.players = [...players, { playerId: action.playerId, name, seat, lastSeenAt: now }]
@@ -126,25 +138,53 @@ function join(game: GameBlob, action: JoinAction, now: number): ApplyResult {
 }
 
 function start(game: GameBlob, action: StartAction, now: number): ApplyResult {
-  if (readStatus(game) !== "lobby") return { game, error: "Match already started" }
+  if (readStatus(game) !== "lobby") return { game, error: "This match already started" }
   const players = readPlayers(game).map((player) =>
     player.playerId === action.playerId ? { ...player, lastSeenAt: now } : player,
   )
   const host = players.find((player) => player.playerId === action.playerId)
   if (!host || host.seat !== "X") return { game, error: "Only the host can start" }
-  if (players.length < 2) return { game, error: "Waiting for the other player" }
+  if (players.length < 2) return { game, error: "Player has not joined yet" }
   game.players = players
   game.status = "active"
   game.turn = "X"
   game.winner = null
   game.marks = readMarks(game)
+  game.turnDeadline = now + TURN_LIMIT_MS
+  return { game }
+}
+
+function forfeit(game: GameBlob, action: ForfeitAction, now: number): ApplyResult {
+  if (readStatus(game) !== "active") return { game, error: "This match isn't active" }
+  const players = readPlayers(game)
+  const player = players.find((item) => item.playerId === action.playerId)
+  if (!player) return { game, error: "You're not in this match" }
+  game.players = players.map((item) => (item.playerId === action.playerId ? { ...item, lastSeenAt: now } : item))
+  game.winner = player.seat === "X" ? "O" : "X"
+  game.status = "finished"
+  game.turnDeadline = null
+  return { game }
+}
+
+function timeout(game: GameBlob, action: TimeoutAction, now: number): ApplyResult {
+  if (readStatus(game) !== "active") return { game, error: "This match isn't active" }
+  const players = readPlayers(game)
+  if (!players.some((player) => player.playerId === action.playerId)) {
+    return { game, error: "You're not in this match" }
+  }
+  const deadline = typeof game.turnDeadline === "number" ? game.turnDeadline : null
+  if (deadline === null || now + 300 < deadline) return { game, error: "There's still time" }
+  const seat = readTurn(game)
+  game.winner = seat === "X" ? "O" : "X"
+  game.status = "finished"
+  game.turnDeadline = null
   return { game }
 }
 
 function heartbeat(game: GameBlob, action: HeartbeatAction, now: number): ApplyResult {
   const players = readPlayers(game)
   if (!players.some((player) => player.playerId === action.playerId)) {
-    return { game, error: "You are not in this match" }
+    return { game, error: "You're not in this match" }
   }
   game.players = players.map((player) =>
     player.playerId === action.playerId ? { ...player, lastSeenAt: now } : player,
