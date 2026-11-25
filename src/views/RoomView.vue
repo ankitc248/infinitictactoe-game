@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import QRCode from "qrcode"
 import BoardCanvas from "../components/BoardCanvas.vue"
+import HelpButton from "../components/HelpButton.vue"
 import TurnBar from "../components/TurnBar.vue"
 import JoinCode from "../components/JoinCode.vue"
 import { usePlayer } from "../composables/usePlayer"
@@ -40,6 +41,8 @@ const game = computed(() => room.value?.game ?? { status: "lobby", players: [], 
 const me = computed(() => playerById(game.value, playerId))
 const status = computed(() => readStatus(game.value))
 const winner = computed(() => readWinner(game.value))
+const outcomeReady = ref(false)
+let reveal = 0
 const opponent = computed(() => readPlayers(game.value).find((player) => player.playerId !== playerId))
 const away = computed(() => (opponent.value ? now.value - opponent.value.lastSeenAt > 45_000 : false))
 const turnNumber = computed(() => {
@@ -67,7 +70,15 @@ const headline = computed(() => {
 
 restoreScore(code.value)
 
+function showOutcome() {
+  window.clearTimeout(reveal)
+  if (winner.value) outcomeReady.value = true
+}
+
 watch(winner, (value) => {
+  outcomeReady.value = false
+  window.clearTimeout(reveal)
+  if (value) reveal = window.setTimeout(showOutcome, 1200)
   if (!value || !me.value) {
     if (!value) scored = false
     return
@@ -275,10 +286,11 @@ async function rematch(keepScore: boolean) {
 
 <template>
   <main class="shell match">
+    <HelpButton />
     <div class="stage">
       <div v-if="status !== 'lobby'" class="board-frame">
-        <BoardCanvas :game="game" :interactive="interactive" :preview="me?.seat ?? null" @place="onPlace" />
-        <div v-if="winner" class="outcome" :class="winner === me?.seat ? 'win' : 'loss'">
+        <BoardCanvas :game="game" :interactive="interactive" :preview="me?.seat ?? null" @place="onPlace" @settled="showOutcome" />
+        <div v-if="winner && outcomeReady" class="outcome" :class="winner === me?.seat ? 'win' : 'loss'">
           <p class="outcome-title">{{ winner === me?.seat ? "You win" : "You lose" }}</p>
           <div class="outcome-actions">
             <button type="button" class="cta" :disabled="pending" @click="goAgain">Go again</button>
@@ -297,7 +309,7 @@ async function rematch(keepScore: boolean) {
           right-label="Opp"
           :right-symbol="opponent?.seat ?? null"
           :status="headline"
-          :winner="winner"
+          :winner="outcomeReady ? winner : null"
           :seconds="seconds"
           :wins="youWins"
           :losses="youLosses"

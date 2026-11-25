@@ -2,6 +2,7 @@
 import { ref } from "vue"
 import { useRouter } from "vue-router"
 import JoinDialog from "../components/JoinDialog.vue"
+import RulesDialog from "../components/RulesDialog.vue"
 import { useInstall } from "../composables/useInstall"
 import { usePlayer } from "../composables/usePlayer"
 import { convexUrl, getClient, roomApi } from "../net/convexClient"
@@ -23,6 +24,7 @@ const { canInstall, install } = useInstall()
 const error = ref("")
 const busy = ref(false)
 const joinOpen = ref(false)
+const rulesOpen = ref(false)
 
 function playAi() {
   router.push({ name: "ai" })
@@ -89,9 +91,11 @@ function joinRoom(code: string) {
       <button type="button" class="cta" @click="playAi">Play vs AI</button>
       <button type="button" class="secondary" :disabled="busy" @click="createRoom">Play vs Player (host a match)</button>
       <button type="button" class="secondary" @click="openJoin">Join match</button>
+      <button type="button" class="secondary" @click="rulesOpen = true">How to play</button>
     </div>
     <p v-if="error && !joinOpen" class="error">{{ error }}</p>
     <button v-if="canInstall" type="button" class="secondary" @click="install">Add to Home Screen</button>
     <JoinDialog v-if="joinOpen" :error="error" @close="joinOpen = false" @submit="joinRoom" />
+    <RulesDialog v-if="rulesOpen" @close="rulesOpen = false" />
   </main>
 </template>

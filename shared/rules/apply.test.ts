@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { apply, createGame, freshMatch, TURN_LIMIT_MS, hasLine } from "./apply"
+import { apply, createGame, freshMatch, TURN_LIMIT_MS, hasLine, winningCells } from "./apply"
 import { readDeadline, readMarks, readRules, readStatus, readTurn, readWinner, type Mark } from "./read"
 
 const now = 1_700_000_000_000
@@ -62,6 +62,11 @@ describe("apply", () => {
     const result = apply(game, { type: "place", x: 1, y: 0, playerId: "x" }, now)
     expect(readWinner(result.game)).toBe("X")
     expect(readMarks(result.game).filter((mark) => mark.symbol === "X").map((mark) => mark.x)).toEqual([0, 2, 1])
+    expect(winningCells(readMarks(result.game), "X", 3)).toEqual([
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+      { x: 2, y: 0 },
+    ])
   })
 
   it("does not count a line with a gap", () => {

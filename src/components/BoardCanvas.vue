@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue"
-import { marksFor, readMarks, readRules, type GameBlob, type Mark, type Symbol } from "../../shared/rules/read"
+import { winningCells } from "../../shared/rules/apply"
+import { marksFor, readMarks, readRules, readWinner, type GameBlob, type Mark, type Symbol } from "../../shared/rules/read"
 import { markGeometry } from "../markSize"
 
 const SIZE = 3
@@ -11,7 +12,8 @@ const props = defineProps<{
   preview: Symbol | null
 }>()
 
-const emit = defineEmits<{ place: [x: number, y: number] }>()
+const emit = defineEmits<{ place: [x: number, y: number]; settled: [] }>()
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
 
 const canvas = ref<HTMLCanvasElement | null>(null)
 let observer: ResizeObserver | null = null
@@ -60,7 +62,10 @@ onMounted(() => {
   draw()
 })
 
-onUnmounted(() => observer?.disconnect())
+onUnmounted(() => {
+  observer?.disconnect()
+  window.clearTimeout(lineTimer)
+})
 
 function draw() {
   const surface = canvas.value
@@ -152,6 +157,37 @@ function ring(mark: Mark) {
   return `M ${x} ${y - r} A ${r} ${r} 0 1 1 ${x - 0.01} ${y - r}`
 }
 
+const winLine = computed(() => {
+  const symbol = readWinner(props.game)
+  if (!symbol) return null
+  const rules = readRules(props.game)
+  const line = winningCells(readMarks(props.game), symbol, rules.winLength)
+  if (!line || line.length < 2) return null
+  const cell = 300 / SIZE
+  const first = line[0]
+  const last = line[line.length - 1]
+  return {
+    symbol,
+    x1: first.x * cell + cell / 2,
+    y1: first.y * cell + cell / 2,
+    x2: last.x * cell + cell / 2,
+    y2: last.y * cell + cell / 2,
+  }
+})
+
+let lineTimer = 0
+watch(() => readWinner(props.game), (symbol) => {
+  window.clearTimeout(lineTimer)
+  if (!symbol) return
+  if (!winLine.value || reduceMotion) {
+    emit("settled")
+    return
+  }
+  lineTimer = window.setTimeout(() => {
+    if (readWinner(props.game) === symbol) emit("settled")
+  }, 700)
+})
+
 const ghost = computed(() => {
   const cell = hover.value
   if (!cell || !props.preview || !props.interactive) return null
@@ -189,6 +225,16 @@ const ghost = computed(() => {
         </template>
         <path v-else pathLength="1" :d="ring(mark)" />
       </g>
+      <line
+        v-if="winLine"
+        class="win-line"
+        :class="winLine.symbol === 'O' ? 'o' : 'x'"
+        pathLength="1"
+        :x1="winLine.x1"
+        :y1="winLine.y1"
+        :x2="winLine.x2"
+        :y2="winLine.y2"
+      />
       <g v-if="ghost" class="ghost" :class="ghost.symbol === 'O' ? 'o' : 'x'">
         <template v-if="ghost.symbol === 'X'">
           <path :d="arm(ghost, 'a')" />

@@ -268,6 +268,32 @@ h2 { font-size: 1.6rem; letter-spacing: -0.04em; }
 
 .board-wrap.live canvas { cursor: pointer; }
 
+button.help {
+  position: absolute;
+  top: calc(14px + env(safe-area-inset-top));
+  right: 0;
+  z-index: 4;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 999px;
+  font-size: 0.95rem;
+}
+
+.rules {
+  margin: 0;
+  padding-left: 1.15rem;
+  list-style: disc;
+  width: 100%;
+  text-align: left;
+  color: var(--ink);
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+
+.rules li + li { margin-top: 10px; }
+
 .board-ink {
   position: absolute;
   inset: 0;
@@ -292,6 +318,17 @@ h2 { font-size: 1.6rem; letter-spacing: -0.04em; }
 }
 
 .board-ink path.late { animation-delay: 0.32s; }
+
+.board-ink .win-line {
+  stroke-width: 8;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: pencil 0.62s ease forwards;
+}
+
+.board-ink .win-line.x { stroke: #f4f4f5; }
+.board-ink .win-line.o { stroke: #b46bff; }
 
 .board-ink .ghost { opacity: 0.1; }
 
@@ -400,7 +437,8 @@ h2 { font-size: 1.6rem; letter-spacing: -0.04em; }
   .rise-appear-active,
   .rise-leave-active,
   .infinity-spin { animation: none; }
-  .board-ink path.pencil { animation: none; stroke-dashoffset: 0; }
+  .board-ink path.pencil,
+  .board-ink .win-line { animation: none; stroke-dashoffset: 0; }
   .board-ink g.leave { animation: none; opacity: 0; }
 }
 

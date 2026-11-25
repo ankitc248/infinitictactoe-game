@@ -61,22 +61,26 @@ export function apply(game: GameBlob, action: Action, now: number): ApplyResult 
   return place(next, action, now)
 }
 
-export function hasLine(marks: Mark[], symbol: Symbol, winLength: number): boolean {
+export function winningCells(marks: Mark[], symbol: Symbol, winLength: number): Array<{ x: number; y: number }> | null {
   const mine = marksFor(marks, symbol)
   const cells = new Set(mine.map((mark) => key(mark.x, mark.y)))
   for (const mark of mine) {
     for (const [dx, dy] of DIRS) {
-      let connected = true
+      const line: Array<{ x: number; y: number }> = []
       for (let step = 0; step < winLength; step += 1) {
-        if (!cells.has(key(mark.x + dx * step, mark.y + dy * step))) {
-          connected = false
-          break
-        }
+        const x = mark.x + dx * step
+        const y = mark.y + dy * step
+        if (!cells.has(key(x, y))) break
+        line.push({ x, y })
       }
-      if (connected) return true
+      if (line.length === winLength) return line
     }
   }
-  return false
+  return null
+}
+
+export function hasLine(marks: Mark[], symbol: Symbol, winLength: number): boolean {
+  return winningCells(marks, symbol, winLength) !== null
 }
 
 function place(game: GameBlob, action: PlaceAction, now: number): ApplyResult {

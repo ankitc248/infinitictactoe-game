@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue"
 import { useRouter } from "vue-router"
 import BoardCanvas from "../components/BoardCanvas.vue"
+import HelpButton from "../components/HelpButton.vue"
 import TurnBar from "../components/TurnBar.vue"
 import { usePlayer } from "../composables/usePlayer"
 import { chooseGenerative, chooseSearch } from "../ai/engine"
@@ -29,6 +30,8 @@ let clock = 0
 const you = computed(() => playerById(game.value, playerId)?.seat ?? "X")
 const turn = computed(() => readTurn(game.value))
 const winner = computed(() => readWinner(game.value))
+const outcomeReady = ref(false)
+let reveal = 0
 const interactive = computed(() => readStatus(game.value) === "active" && turn.value === you.value && !thinking.value)
 
 const modelSeat = computed(() => (you.value === "X" ? "O" : "X") as "X" | "O")
@@ -51,8 +54,16 @@ const status = computed(() => {
   return turn.value === you.value ? "Your turn" : "Opp's turn"
 })
 
+function showOutcome() {
+  window.clearTimeout(reveal)
+  if (winner.value) outcomeReady.value = true
+}
+
 watch(winner, (value) => {
+  outcomeReady.value = false
+  window.clearTimeout(reveal)
   if (!value) return
+  reveal = window.setTimeout(showOutcome, 1200)
   if (value === you.value) {
     youWins.value += 1
     oppLosses.value += 1
@@ -154,6 +165,7 @@ async function reply() {
 
 <template>
   <main class="shell match">
+    <HelpButton />
     <header>
       <h1>Vs AI</h1>
     </header>
@@ -167,8 +179,8 @@ async function reply() {
     </p>
     <div class="stage">
       <div class="board-frame">
-        <BoardCanvas :game="game" :interactive="interactive" :preview="you" @place="onPlace" />
-        <div v-if="winner" class="outcome" :class="winner === you ? 'win' : 'loss'">
+        <BoardCanvas :game="game" :interactive="interactive" :preview="you" @place="onPlace" @settled="showOutcome" />
+        <div v-if="winner && outcomeReady" class="outcome" :class="winner === you ? 'win' : 'loss'">
           <p class="outcome-title">{{ winner === you ? "You win" : "You lose" }}</p>
           <div class="outcome-actions">
             <button type="button" class="cta" @click="goAgain">Go again</button>
@@ -184,7 +196,7 @@ async function reply() {
           right-label="Opp"
           :right-symbol="modelSeat"
           :status="status"
-          :winner="winner"
+          :winner="outcomeReady ? winner : null"
           :seconds="seconds"
           :wins="youWins"
           :losses="youLosses"
