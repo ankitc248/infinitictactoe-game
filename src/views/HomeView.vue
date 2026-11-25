@@ -6,6 +6,16 @@ import { useInstall } from "../composables/useInstall"
 import { usePlayer } from "../composables/usePlayer"
 import { convexUrl, getClient, roomApi } from "../net/convexClient"
 import { friendlyError } from "../net/friendlyError"
+import { markGeometry } from "../markSize"
+
+const ink = markGeometry(9, 5)
+function xArm(cx: number, cy: number) {
+  const x0 = cx - ink.half
+  const y0 = cy - ink.half
+  const x1 = cx + ink.half
+  const y1 = cy + ink.half
+  return `M${x0} ${y0}L${x1} ${y1}M${x1} ${y0}L${x0} ${y1}`
+}
 
 const router = useRouter()
 const { playerId, displayName } = usePlayer()
@@ -60,11 +70,15 @@ function joinRoom(code: string) {
     <header>
       <div class="infinity" aria-hidden="true">
         <div class="infinity-spin">
-          <svg viewBox="0 0 120 60">
-            <path d="M20 30C20 12 40 12 60 30C80 48 100 48 100 30C100 12 80 12 60 30C40 48 20 48 20 30Z" />
+          <svg viewBox="0 0 200 100">
+            <path class="loop" d="M100 50C74 14 20 18 16 50C20 82 74 86 100 50C126 14 180 18 184 50C180 82 126 86 100 50Z" />
+            <path class="mark x" :d="xArm(55, 50)" />
+            <circle class="mark o" cx="145" cy="50" :r="ink.radius" />
           </svg>
-          <svg class="depth" viewBox="0 0 120 60">
-            <path d="M20 30C20 12 40 12 60 30C80 48 100 48 100 30C100 12 80 12 60 30C40 48 20 48 20 30Z" />
+          <svg class="depth" viewBox="0 0 200 100">
+            <path class="loop" d="M100 50C74 14 20 18 16 50C20 82 74 86 100 50C126 14 180 18 184 50C180 82 126 86 100 50Z" />
+            <path class="mark x" :d="xArm(55, 50)" />
+            <circle class="mark o" cx="145" cy="50" :r="ink.radius" />
           </svg>
         </div>
       </div>

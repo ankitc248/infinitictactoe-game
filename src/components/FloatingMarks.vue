@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from "vue"
+import { markGeometry } from "../markSize"
 
 const canvas = ref<HTMLCanvasElement | null>(null)
 let frame = 0
@@ -68,19 +69,20 @@ function drawMark(
 ) {
   ctx.save()
   ctx.globalAlpha = 0.16
-  ctx.lineWidth = 1.1
+  const ink = markGeometry(radius, 1.1)
+  ctx.lineWidth = ink.stroke
   ctx.lineCap = "round"
   ctx.strokeStyle = "#ffffff"
   if (symbol === "X") {
     ctx.beginPath()
-    ctx.moveTo(x - radius, y - radius)
-    ctx.lineTo(x + radius, y + radius)
-    ctx.moveTo(x + radius, y - radius)
-    ctx.lineTo(x - radius, y + radius)
+    ctx.moveTo(x - ink.half, y - ink.half)
+    ctx.lineTo(x + ink.half, y + ink.half)
+    ctx.moveTo(x + ink.half, y - ink.half)
+    ctx.lineTo(x - ink.half, y + ink.half)
     ctx.stroke()
   } else {
     ctx.beginPath()
-    ctx.arc(x, y, radius * 0.78, 0, Math.PI * 2)
+    ctx.arc(x, y, ink.radius, 0, Math.PI * 2)
     ctx.stroke()
   }
   ctx.restore()

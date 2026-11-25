@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue"
 import { marksFor, readMarks, readRules, type GameBlob, type Mark, type Symbol } from "../../shared/rules/read"
+import { markGeometry } from "../markSize"
 
 const SIZE = 3
 
@@ -135,17 +136,19 @@ function onClick(event: PointerEvent) {
   if (cell) emit("place", cell.x, cell.y)
 }
 
+const ink = markGeometry(30, 8)
+
 function arm(mark: Mark, which: "a" | "b") {
   const x = mark.x * 100 + 50
   const y = mark.y * 100 + 50
-  const r = 22
+  const r = ink.half
   return which === "a" ? `M ${x - r} ${y - r} L ${x + r} ${y + r}` : `M ${x + r} ${y - r} L ${x - r} ${y + r}`
 }
 
 function ring(mark: Mark) {
   const x = mark.x * 100 + 50
   const y = mark.y * 100 + 50
-  const r = 20
+  const r = ink.radius
   return `M ${x} ${y - r} A ${r} ${r} 0 1 1 ${x - 0.01} ${y - r}`
 }
 
