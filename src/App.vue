@@ -4,5 +4,9 @@ import FloatingMarks from "./components/FloatingMarks.vue"
 
 <template>
   <FloatingMarks />
-  <router-view />
+  <router-view v-slot="{ Component, route }">
+    <transition name="rise" mode="out-in" appear>
+      <component :is="Component" :key="route.fullPath" />
+    </transition>
+  </router-view>
 </template>

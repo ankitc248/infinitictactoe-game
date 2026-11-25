@@ -275,17 +275,6 @@ async function rematch(keepScore: boolean) {
 
 <template>
   <main class="shell match">
-    <header>
-      <TurnBar
-        left-label="You"
-        :left-symbol="me?.seat ?? null"
-        right-label="Opp"
-        :right-symbol="opponent?.seat ?? null"
-        :status="headline"
-        :winner="winner"
-        :seconds="seconds"
-      />
-    </header>
     <div class="stage">
       <div v-if="status !== 'lobby'" class="board-frame">
         <BoardCanvas :game="game" :interactive="interactive" :preview="me?.seat ?? null" @place="onPlace" />
@@ -302,11 +291,20 @@ async function rematch(keepScore: boolean) {
         <JoinCode :code="code" :qr="qr" />
       </section>
       <aside class="side card stack">
-        <div v-if="status !== 'lobby'" class="scoreline">
-          <p class="score"><b>{{ youWins }}</b>W <b>{{ youLosses }}</b>L</p>
-          <p class="turn-count">Turn {{ turnNumber }}</p>
-          <p class="score right"><b>{{ oppWins }}</b>W <b>{{ oppLosses }}</b>L</p>
-        </div>
+        <TurnBar
+          left-label="You"
+          :left-symbol="me?.seat ?? null"
+          right-label="Opp"
+          :right-symbol="opponent?.seat ?? null"
+          :status="headline"
+          :winner="winner"
+          :seconds="seconds"
+          :wins="youWins"
+          :losses="youLosses"
+          :opp-wins="oppWins"
+          :opp-losses="oppLosses"
+          :turn="status === 'lobby' ? null : turnNumber"
+        />
         <button v-if="status === 'active'" type="button" class="secondary" :disabled="pending" @click="forfeit">Forfeit</button>
         <p v-if="error" class="error">{{ error }}</p>
         <button v-if="status === 'lobby' && me?.seat === 'X'" type="button" class="cta" :disabled="pending" @click="start">Start</button>

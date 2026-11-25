@@ -58,6 +58,16 @@ function joinRoom(code: string) {
 <template>
   <main class="shell home">
     <header>
+      <div class="infinity" aria-hidden="true">
+        <div class="infinity-spin">
+          <svg viewBox="0 0 120 60">
+            <path d="M20 30C20 12 40 12 60 30C80 48 100 48 100 30C100 12 80 12 60 30C40 48 20 48 20 30Z" />
+          </svg>
+          <svg class="depth" viewBox="0 0 120 60">
+            <path d="M20 30C20 12 40 12 60 30C80 48 100 48 100 30C100 12 80 12 60 30C40 48 20 48 20 30Z" />
+          </svg>
+        </div>
+      </div>
       <p class="eyebrow">Three marks, then the oldest fades</p>
       <h1>infinitictactoe</h1>
     </header>

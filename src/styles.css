@@ -25,6 +25,26 @@ body {
   min-height: 100dvh;
   background: var(--bg);
   text-align: center;
+  overflow-x: clip;
+}
+
+.rise-enter-active,
+.rise-appear-active {
+  animation: page-rise 0.68s cubic-bezier(0.22, 0.9, 0.28, 1) both;
+}
+
+.rise-leave-active {
+  animation: page-sink 0.22s ease-in both;
+}
+
+@keyframes page-rise {
+  0% { transform: translateY(100%); }
+  76% { transform: translateY(-8px); }
+  100% { transform: translateY(0); }
+}
+
+@keyframes page-sink {
+  to { transform: translateY(22%); opacity: 0; }
 }
 
 button, input {
@@ -146,6 +166,47 @@ header, .stack, .side, .card {
   flex-direction: column;
   align-items: center;
   gap: 10px;
+}
+
+.infinity {
+  width: 4.8rem;
+  height: 2.4rem;
+  perspective: 200px;
+  color: var(--ink);
+}
+
+.infinity-spin {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  animation: infinity-spin 6.5s linear infinite;
+}
+
+.infinity svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.infinity path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.infinity svg.depth {
+  transform: translateZ(-7px);
+  opacity: 0.28;
+}
+
+@keyframes infinity-spin {
+  from { transform: rotateX(18deg) rotateY(0deg); }
+  to { transform: rotateX(18deg) rotateY(-360deg); }
 }
 
 .eyebrow {
@@ -285,19 +346,13 @@ h2 { font-size: 1.6rem; letter-spacing: -0.04em; }
 
 .turn-timer.low { color: var(--danger); }
 
-.scoreline {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-}
-
 .score {
   display: flex;
   flex-direction: row;
   align-items: baseline;
+  justify-content: flex-start;
   gap: 8px;
+  width: 100%;
   margin: 0;
   color: var(--muted);
   font-size: 0.78rem;
@@ -305,7 +360,7 @@ h2 { font-size: 1.6rem; letter-spacing: -0.04em; }
 }
 
 .score.right {
-  align-items: flex-end;
+  justify-content: flex-end;
   text-align: right;
 }
 
@@ -314,11 +369,12 @@ h2 { font-size: 1.6rem; letter-spacing: -0.04em; }
   font-weight: 500;
 }
 
-.turn-count {
+.turnbar .turn-count {
   margin: 0;
   color: var(--muted);
   font-size: 0.78rem;
   letter-spacing: 0.14em;
+  text-align: center;
   text-transform: uppercase;
 }
 
@@ -334,7 +390,11 @@ h2 { font-size: 1.6rem; letter-spacing: -0.04em; }
 
 @media (prefers-reduced-motion: reduce) {
   .outcome,
-  .outcome-title { animation: none; }
+  .outcome-title,
+  .rise-enter-active,
+  .rise-appear-active,
+  .rise-leave-active,
+  .infinity-spin { animation: none; }
   .board-ink path.pencil { animation: none; stroke-dashoffset: 0; }
   .board-ink g.leave { animation: none; opacity: 0; }
 }
@@ -343,7 +403,7 @@ h2 { font-size: 1.6rem; letter-spacing: -0.04em; }
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   width: 100%;
 }
 

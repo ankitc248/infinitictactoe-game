@@ -9,6 +9,11 @@ defineProps<{
   status: string
   winner?: "X" | "O" | null
   seconds?: number | null
+  wins: number
+  losses: number
+  oppWins: number
+  oppLosses: number
+  turn?: number | null
 }>()
 </script>
 
@@ -32,5 +37,8 @@ defineProps<{
       <MarkIcon v-if="rightSymbol" :symbol="rightSymbol" />
       <span>{{ rightLabel }}</span>
     </p>
+    <p class="score"><b>{{ wins }}</b>W <b>{{ losses }}</b>L</p>
+    <p class="turn-count">{{ turn != null ? `Turn ${turn}` : "" }}</p>
+    <p class="score right"><b>{{ oppWins }}</b>W <b>{{ oppLosses }}</b>L</p>
   </div>
 </template>

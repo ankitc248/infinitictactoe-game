@@ -162,15 +162,6 @@ async function reply() {
       <button type="button" :aria-pressed="mode === 'hard'" @click="mode = 'hard'">Hard</button>
       <button type="button" :aria-pressed="mode === 'generative'" @click="mode = 'generative'">Generative</button>
     </div>
-    <TurnBar
-      left-label="You"
-      :left-symbol="you"
-      right-label="Opp"
-      :right-symbol="modelSeat"
-      :status="status"
-      :winner="winner"
-      :seconds="seconds"
-    />
     <p v-if="mode === 'generative'" class="hint">
       Downloading model
     </p>
@@ -187,11 +178,20 @@ async function reply() {
         </div>
       </div>
       <aside class="side card stack">
-        <div class="scoreline">
-          <p class="score"><b>{{ youWins }}</b>W <b>{{ youLosses }}</b>L</p>
-          <p class="turn-count">Turn {{ turnNumber }}</p>
-          <p class="score right"><b>{{ oppWins }}</b>W <b>{{ oppLosses }}</b>L</p>
-        </div>
+        <TurnBar
+          left-label="You"
+          :left-symbol="you"
+          right-label="Opp"
+          :right-symbol="modelSeat"
+          :status="status"
+          :winner="winner"
+          :seconds="seconds"
+          :wins="youWins"
+          :losses="youLosses"
+          :opp-wins="oppWins"
+          :opp-losses="oppLosses"
+          :turn="turnNumber"
+        />
         <button v-if="!winner" type="button" class="secondary" :disabled="thinking" @click="forfeit">Forfeit</button>
         <p v-if="remark" class="lede">“{{ remark }}”</p>
         <p v-if="error" class="error">{{ error }}</p>
