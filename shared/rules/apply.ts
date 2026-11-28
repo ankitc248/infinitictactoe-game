@@ -19,9 +19,11 @@ export type StartAction = { type: "start"; playerId: string }
 export type HeartbeatAction = { type: "heartbeat"; playerId: string }
 export type ForfeitAction = { type: "forfeit"; playerId: string }
 export type TimeoutAction = { type: "timeout"; playerId: string }
-export type Action = PlaceAction | JoinAction | StartAction | HeartbeatAction | ForfeitAction | TimeoutAction
+export type LeaveAction = { type: "leave"; playerId: string }
+export type Action = PlaceAction | JoinAction | StartAction | HeartbeatAction | ForfeitAction | TimeoutAction | LeaveAction
 
 export const TURN_LIMIT_MS = 5000
+export const AWAY_MS = 15_000
 
 export type ApplyResult = { game: GameBlob; error?: string }
 
@@ -58,6 +60,7 @@ export function apply(game: GameBlob, action: Action, now: number): ApplyResult 
   if (action.type === "heartbeat") return heartbeat(next, action, now)
   if (action.type === "forfeit") return forfeit(next, action, now)
   if (action.type === "timeout") return timeout(next, action, now)
+  if (action.type === "leave") return leave(next, action, now)
   return place(next, action, now)
 }
 
@@ -84,6 +87,7 @@ export function hasLine(marks: Mark[], symbol: Symbol, winLength: number): boole
 }
 
 function place(game: GameBlob, action: PlaceAction, now: number): ApplyResult {
+  if (game.paused === true) return { game, error: "Match is paused" }
   if (readStatus(game) !== "active") return { game, error: "Match is not active" }
   const player = readPlayers(game).find((item) => item.playerId === action.playerId)
   if (!player) return { game, error: "You're not in this match" }
@@ -131,13 +135,30 @@ function place(game: GameBlob, action: PlaceAction, now: number): ApplyResult {
 }
 
 function join(game: GameBlob, action: JoinAction, now: number): ApplyResult {
-  if (readStatus(game) !== "lobby") return { game, error: "This room has already started" }
   const players = readPlayers(game)
-  if (players.some((player) => player.playerId === action.playerId)) return { game }
-  if (players.length >= 2) return { game, error: "This room is full" }
-  const seat: Symbol = players.some((player) => player.seat === "X") ? "O" : "X"
   const name = action.name.trim().slice(0, 16) || "Player"
-  game.players = [...players, { playerId: action.playerId, name, seat, lastSeenAt: now }]
+  const existing = players.find((player) => player.playerId === action.playerId)
+  if (existing) {
+    game.players = players.map((player) =>
+      player.playerId === action.playerId ? { ...player, name, lastSeenAt: now } : player,
+    )
+    if (readStatus(game) === "active") syncPause(game, action.playerId, now)
+    return { game }
+  }
+  if (readStatus(game) === "lobby") {
+    if (players.length >= 2) return { game, error: "This room is full" }
+    const seat: Symbol = players.some((player) => player.seat === "X") ? "O" : "X"
+    game.players = [...players, { playerId: action.playerId, name, seat, lastSeenAt: now }]
+    return { game }
+  }
+  const away = players.find((player) => now - player.lastSeenAt > AWAY_MS)
+  if (!away) return { game, error: "This room has already started" }
+  game.players = players.map((player) =>
+    player.playerId === away.playerId
+      ? { playerId: action.playerId, name, seat: player.seat, lastSeenAt: now }
+      : player,
+  )
+  if (readStatus(game) === "active") syncPause(game, action.playerId, now)
   return { game }
 }
 
@@ -154,6 +175,8 @@ function start(game: GameBlob, action: StartAction, now: number): ApplyResult {
   game.turn = "X"
   game.winner = null
   game.marks = readMarks(game)
+  game.paused = false
+  game.pauseRemainingMs = null
   game.turnDeadline = now + TURN_LIMIT_MS
   return { game }
 }
@@ -166,11 +189,14 @@ function forfeit(game: GameBlob, action: ForfeitAction, now: number): ApplyResul
   game.players = players.map((item) => (item.playerId === action.playerId ? { ...item, lastSeenAt: now } : item))
   game.winner = player.seat === "X" ? "O" : "X"
   game.status = "finished"
+  game.paused = false
+  game.pauseRemainingMs = null
   game.turnDeadline = null
   return { game }
 }
 
 function timeout(game: GameBlob, action: TimeoutAction, now: number): ApplyResult {
+  if (game.paused === true) return { game, error: "Match is paused" }
   if (readStatus(game) !== "active") return { game, error: "This match isn't active" }
   const players = readPlayers(game)
   if (!players.some((player) => player.playerId === action.playerId)) {
@@ -178,6 +204,10 @@ function timeout(game: GameBlob, action: TimeoutAction, now: number): ApplyResul
   }
   const deadline = typeof game.turnDeadline === "number" ? game.turnDeadline : null
   if (deadline === null || now + 300 < deadline) return { game, error: "There's still time" }
+  if (players.some((player) => now - player.lastSeenAt > AWAY_MS)) {
+    pauseMatch(game, now)
+    return { game }
+  }
   const seat = readTurn(game)
   game.turn = seat === "X" ? "O" : "X"
   game.winner = null
@@ -193,7 +223,43 @@ function heartbeat(game: GameBlob, action: HeartbeatAction, now: number): ApplyR
   game.players = players.map((player) =>
     player.playerId === action.playerId ? { ...player, lastSeenAt: now } : player,
   )
+  if (readStatus(game) === "active") syncPause(game, action.playerId, now)
   return { game }
+}
+
+function leave(game: GameBlob, action: LeaveAction, now: number): ApplyResult {
+  const players = readPlayers(game)
+  if (!players.some((player) => player.playerId === action.playerId)) {
+    return { game, error: "You're not in this match" }
+  }
+  game.players = players.map((player) =>
+    player.playerId === action.playerId ? { ...player, lastSeenAt: 0 } : player,
+  )
+  if (readStatus(game) === "active") pauseMatch(game, now)
+  return { game }
+}
+
+function syncPause(game: GameBlob, playerId: string, now: number) {
+  const players = readPlayers(game)
+  const away = players.some((player) => player.playerId !== playerId && now - player.lastSeenAt > AWAY_MS)
+  if (away) pauseMatch(game, now)
+  else resumeMatch(game, now)
+}
+
+function pauseMatch(game: GameBlob, now: number) {
+  if (readStatus(game) !== "active" || game.paused === true) return
+  const deadline = typeof game.turnDeadline === "number" ? game.turnDeadline : null
+  game.pauseRemainingMs = deadline === null ? TURN_LIMIT_MS : Math.max(0, deadline - now)
+  game.paused = true
+  game.turnDeadline = null
+}
+
+function resumeMatch(game: GameBlob, now: number) {
+  if (game.paused !== true) return
+  const remaining = typeof game.pauseRemainingMs === "number" ? Math.max(0, game.pauseRemainingMs) : TURN_LIMIT_MS
+  game.paused = false
+  game.pauseRemainingMs = null
+  game.turnDeadline = now + remaining
 }
 
 function clone(game: GameBlob): GameBlob {

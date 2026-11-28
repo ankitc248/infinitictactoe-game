@@ -74,6 +74,16 @@ export function readDeadline(game: GameBlob): number | null {
   return typeof game.turnDeadline === "number" && Number.isFinite(game.turnDeadline) ? game.turnDeadline : null
 }
 
+export function readPaused(game: GameBlob): boolean {
+  return game.paused === true
+}
+
+export function readPauseRemaining(game: GameBlob): number | null {
+  return typeof game.pauseRemainingMs === "number" && Number.isFinite(game.pauseRemainingMs)
+    ? game.pauseRemainingMs
+    : null
+}
+
 export function readMarks(game: GameBlob): Mark[] {
   if (!Array.isArray(game.marks)) return []
   const marks: Mark[] = []

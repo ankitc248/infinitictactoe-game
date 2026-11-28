@@ -15,6 +15,7 @@ const refs = {
   timeout: makeFunctionReference<"mutation">("game:timeout"),
   heartbeat: makeFunctionReference<"mutation">("game:heartbeat"),
   rematch: makeFunctionReference<"mutation">("game:rematch"),
+  leave: makeFunctionReference<"mutation">("game:leave"),
   clock: makeFunctionReference<"mutation">("game:clock"),
 }
 

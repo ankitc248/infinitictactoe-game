@@ -185,7 +185,7 @@ watch(() => readWinner(props.game), (symbol) => {
   }
   lineTimer = window.setTimeout(() => {
     if (readWinner(props.game) === symbol) emit("settled")
-  }, 700)
+  }, 350)
 })
 
 const ghost = computed(() => {

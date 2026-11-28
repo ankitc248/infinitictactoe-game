@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { apply, createGame, freshMatch, TURN_LIMIT_MS, hasLine, winningCells } from "./apply"
-import { readDeadline, readMarks, readRules, readStatus, readTurn, readWinner, type Mark } from "./read"
+import { AWAY_MS, apply, createGame, freshMatch, TURN_LIMIT_MS, hasLine, winningCells } from "./apply"
+import { readDeadline, readMarks, readPauseRemaining, readPaused, readPlayers, readRules, readStatus, readTurn, readWinner, type Mark } from "./read"
 
 const now = 1_700_000_000_000
 
@@ -169,6 +169,57 @@ describe("apply", () => {
     const started = apply(game, { type: "start", playerId: "x" }, now)
     expect(readStatus(started.game)).toBe("active")
     expect(readDeadline(started.game)).toBe(now + TURN_LIMIT_MS)
+    const back = apply(started.game, { type: "join", playerId: "o", name: "Ona" }, now + 1000)
+    expect(back.error).toBeUndefined()
+    expect(readPlayers(back.game).find((player) => player.playerId === "o")?.lastSeenAt).toBe(now + 1000)
+    expect(apply(started.game, { type: "join", playerId: "z", name: "Zap" }, now + 1000).error).toBe(
+      "This room has already started",
+    )
+    const returned = apply(started.game, { type: "join", playerId: "z", name: "Zap" }, now + 45_001)
+    expect(returned.error).toBeUndefined()
+    expect(readPlayers(returned.game).map((player) => player.playerId)).toEqual(["z", "o"])
+  })
+
+  it("pauses the clock when a player is away and resumes when they return", () => {
+    const game = freshMatch(
+      [
+        { playerId: "x", name: "Xer", seat: "X", lastSeenAt: now },
+        { playerId: "o", name: "Ona", seat: "O", lastSeenAt: now },
+      ],
+      undefined,
+      now,
+    )
+    game.players = [
+      { playerId: "x", name: "Xer", seat: "X", lastSeenAt: now },
+      { playerId: "o", name: "Ona", seat: "O", lastSeenAt: now - AWAY_MS },
+    ]
+    const held = apply(game, { type: "heartbeat", playerId: "x" }, now + 1000)
+    const remaining = TURN_LIMIT_MS - 1000
+    expect(readPaused(held.game)).toBe(true)
+    expect(readDeadline(held.game)).toBeNull()
+    expect(readPauseRemaining(held.game)).toBe(remaining)
+    expect(apply(held.game, { type: "place", x: 0, y: 0, playerId: "x" }, now + 1001).error).toBe("Match is paused")
+    expect(apply(held.game, { type: "timeout", playerId: "x" }, now + 1001).error).toBe("Match is paused")
+    const back = apply(held.game, { type: "heartbeat", playerId: "o" }, now + 2000)
+    expect(readPaused(back.game)).toBe(false)
+    expect(readDeadline(back.game)).toBe(now + 2000 + remaining)
+  })
+
+  it("pauses as soon as a player leaves", () => {
+    const game = freshMatch(
+      [
+        { playerId: "x", name: "Xer", seat: "X", lastSeenAt: now },
+        { playerId: "o", name: "Ona", seat: "O", lastSeenAt: now },
+      ],
+      undefined,
+      now,
+    )
+    const left = apply(game, { type: "leave", playerId: "o" }, now + 1000)
+    expect(readPaused(left.game)).toBe(true)
+    expect(readPlayers(left.game).find((player) => player.playerId === "o")?.lastSeenAt).toBe(0)
+    const returned = apply(left.game, { type: "join", playerId: "o", name: "Ona" }, now + 4000)
+    expect(readPaused(returned.game)).toBe(false)
+    expect(readDeadline(returned.game)).toBe(now + 4000 + (TURN_LIMIT_MS - 1000))
   })
 
   it("skips the turn when the 5 second clock runs out", () => {

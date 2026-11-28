@@ -3,7 +3,15 @@ import { internal } from "./_generated/api"
 import type { Doc, Id } from "./_generated/dataModel"
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server"
 import { apply, createGame, freshMatch } from "../shared/rules/apply"
-import { isRecord, readDeadline, readPlayers, readStatus, type GameBlob, type Player } from "../shared/rules/read"
+import {
+  isRecord,
+  readDeadline,
+  readPaused,
+  readPlayers,
+  readStatus,
+  type GameBlob,
+  type Player,
+} from "../shared/rules/read"
 
 const codeResult = v.object({ code: v.string() })
 
@@ -128,14 +136,31 @@ export const expireTurn = internalMutation({
   },
 })
 
+export const leave = mutation({
+  args: { code: v.string(), playerId: v.string() },
+  returns: codeResult,
+  handler: async (ctx, { code, playerId }) => {
+    const room = await roomByCode(ctx, code)
+    const result = apply(asBlob(room.game), { type: "leave", playerId }, Date.now())
+    if (result.error) throw new ConvexError(result.error)
+    await saveGame(ctx, room, result.game)
+    return { code }
+  },
+})
+
 export const heartbeat = mutation({
   args: { code: v.string(), playerId: v.string() },
   returns: codeResult,
   handler: async (ctx, { code, playerId }) => {
     const room = await roomByCode(ctx, code)
-    const result = apply(asBlob(room.game), { type: "heartbeat", playerId }, Date.now())
+    const before = asBlob(room.game)
+    const result = apply(before, { type: "heartbeat", playerId }, Date.now())
     if (result.error) return { code }
-    await ctx.db.patch(room._id, { game: result.game, updatedAt: room.updatedAt })
+    if (readPaused(before) !== readPaused(result.game) || readDeadline(before) !== readDeadline(result.game)) {
+      await saveGame(ctx, room, result.game)
+    } else {
+      await ctx.db.patch(room._id, { game: result.game, updatedAt: room.updatedAt })
+    }
     return { code }
   },
 })

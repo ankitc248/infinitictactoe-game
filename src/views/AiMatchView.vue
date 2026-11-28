@@ -67,7 +67,7 @@ watch(winner, (value) => {
   outcomeReady.value = false
   window.clearTimeout(reveal)
   if (!value) return
-  reveal = window.setTimeout(showOutcome, 1200)
+  reveal = window.setTimeout(showOutcome, 600)
   if (value === you.value) {
     youWins.value += 1
     oppLosses.value += 1
