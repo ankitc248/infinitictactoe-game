@@ -58,8 +58,7 @@ let reveal = 0
 const opponent = computed(() => readPlayers(game.value).find((player) => player.playerId !== playerId))
 const away = computed(() => (opponent.value ? now.value - opponent.value.lastSeenAt > AWAY_MS : false))
 const paused = computed(() => readPaused(game.value))
-const held = computed(() => status.value === "active" && (paused.value || away.value))
-const frozenSeconds = ref<number | null>(null)
+const held = computed(() => status.value === "active" && paused.value)
 const turnNumber = computed(() => {
   const played = readMarks(game.value).length
   return status.value === "finished" ? Math.max(1, played) : played + 1
@@ -75,7 +74,6 @@ const seconds = computed(() => {
     if (remaining === null) return null
     return secondsLeft(now.value + remaining, now.value, TURN_LIMIT_MS)
   }
-  if (away.value && frozenSeconds.value !== null) return frozenSeconds.value
   const deadline = readDeadline(game.value)
   if (deadline === null) return null
   return secondsLeft(deadline, now.value, TURN_LIMIT_MS)
@@ -90,7 +88,7 @@ const headline = computed(() => {
   if (opponent.value && away.value) return "Player left"
   if (status.value === "lobby") {
     if (!opponent.value) return me.value?.seat === "X" ? "Player has not joined yet" : "Waiting for the host"
-    return "Both players ready"
+    return me.value?.seat === "X" ? "Both players ready" : "Both players ready. Waiting for the host to start"
   }
   return me.value?.seat === readTurn(game.value) ? "Your turn" : "Opp's turn"
 })
@@ -127,7 +125,6 @@ onMounted(() => {
     now.value = serverNow()
     void claimTimeout()
   }, 200)
-  document.addEventListener("visibilitychange", onVisibility)
   void follow(code.value)
 })
 
@@ -136,7 +133,6 @@ onUnmounted(() => {
   window.clearInterval(heart)
   window.clearInterval(clock)
   window.removeEventListener("keydown", closeCode)
-  document.removeEventListener("visibilitychange", onVisibility)
 })
 
 function closeCode(event: KeyboardEvent) {
@@ -152,26 +148,6 @@ watch(code, (value) => {
   restoreScore(value)
   void follow(value)
 })
-
-watch(away, (isAway) => {
-  if (!isAway) {
-    frozenSeconds.value = null
-    return
-  }
-  if (status.value !== "active" || paused.value) return
-  const deadline = readDeadline(game.value)
-  frozenSeconds.value = deadline === null ? null : secondsLeft(deadline, now.value, TURN_LIMIT_MS)
-  void pulse()
-})
-
-function onVisibility() {
-  if (document.visibilityState === "hidden") {
-    if (ended.value || status.value === "finished" || status.value === "lobby") return
-    void signal("leave").catch(() => undefined)
-    return
-  }
-  void pulse()
-}
 
 function serverNow() {
   return Date.now() + skew.value
@@ -246,7 +222,7 @@ async function follow(next: string) {
   heart = window.setInterval(() => {
     void pulse()
     void syncClock()
-  }, 5000)
+  }, 10000)
   qr.value = await QRCode.toDataURL(joinLink(next), { margin: 1, width: 320 })
 }
 
@@ -401,9 +377,8 @@ async function rematch(keepScore: boolean) {
   if (!client) return
   pending.value = true
   try {
-    const next = await client.mutation(roomApi.rematch, { code: code.value, playerId })
-    if (keepScore) saveScore(next.code)
-    await router.push({ name: "room", params: { code: next.code } })
+    await client.mutation(roomApi.rematch, { code: code.value, playerId })
+    if (keepScore) saveScore(code.value)
   } catch (err) {
     error.value = friendlyError(err, "Could not rematch")
   } finally {
@@ -414,7 +389,7 @@ async function rematch(keepScore: boolean) {
 
 <template>
   <main class="shell match">
-    <button v-if="!ended && room && status !== 'lobby'" type="button" class="help code-link" aria-label="Room code" @click="codeOpen = true">
+    <button v-if="!ended && room && status !== 'lobby' && me?.seat === 'X'" type="button" class="help code-link" aria-label="Room code" @click="codeOpen = true">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <rect x="5" y="7" width="14" height="10" rx="2" />
         <path d="M8 12h8" />
@@ -424,7 +399,7 @@ async function rematch(keepScore: boolean) {
     <div class="stage">
       <div v-if="ended" class="card stack">
         <p class="lede">This match has ended.</p>
-        <button type="button" class="secondary" @click="router.push({ name: 'home' })">Home</button>
+        <button type="button" class="secondary" @click="router.push({ name: 'home' })">Leave match</button>
       </div>
       <div v-else-if="room && status !== 'lobby'" class="board-frame">
         <BoardCanvas :game="game" :interactive="interactive" :preview="me?.seat ?? null" @place="onPlace" @settled="showOutcome" />
@@ -433,11 +408,15 @@ async function rematch(keepScore: boolean) {
           <div class="outcome-actions">
             <button type="button" class="cta" :disabled="pending" @click="goAgain">Go again</button>
             <button type="button" class="secondary" :disabled="pending" @click="newGame">New game</button>
+            <button type="button" class="secondary" :disabled="pending" @click="leaveOpen = true">Leave match</button>
           </div>
         </div>
       </div>
-      <section v-else-if="room && status === 'lobby'" class="card">
+      <section v-else-if="room && status === 'lobby' && me?.seat === 'X'" class="card">
         <JoinCode :code="code" :qr="qr" />
+      </section>
+      <section v-else-if="room && status === 'lobby'" class="card">
+        <p class="lede">{{ opponent ? "Waiting for the host to start" : "Waiting for the host" }}</p>
       </section>
       <div v-else class="board-frame" aria-hidden="true">
         <div class="board-wrap bone" />
@@ -463,10 +442,10 @@ async function rematch(keepScore: boolean) {
         <button v-if="!ended && status !== 'lobby'" type="button" class="secondary" :disabled="pending || status !== 'active'" @click="forfeitOpen = true">Forfeit</button>
         <button v-if="!ended && status === 'lobby' && me?.seat === 'X'" type="button" class="cta" :disabled="pending || !opponent" @click="start">Start</button>
         <div v-else-if="!ended && status === 'lobby' && !room && !error" class="bone bone-button" aria-hidden="true" />
-        <button v-if="!ended && me" type="button" class="secondary" :disabled="pending" @click="leaveOpen = true">Leave match</button>
+        <button v-if="!ended && (me || status !== 'lobby')" type="button" class="secondary" :disabled="pending" @click="leaveOpen = true">Leave match</button>
       </aside>
     </div>
-    <div v-if="codeOpen && room" class="backdrop" @click.self="codeOpen = false">
+    <div v-if="codeOpen && room && me?.seat === 'X'" class="backdrop" @click.self="codeOpen = false">
       <section class="dialog" role="dialog" aria-modal="true" aria-label="Room code">
         <JoinCode :code="code" :qr="qr" />
         <button class="secondary" type="button" @click="codeOpen = false">Close</button>

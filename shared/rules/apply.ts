@@ -23,7 +23,7 @@ export type LeaveAction = { type: "leave"; playerId: string }
 export type Action = PlaceAction | JoinAction | StartAction | HeartbeatAction | ForfeitAction | TimeoutAction | LeaveAction
 
 export const TURN_LIMIT_MS = 5000
-export const AWAY_MS = 15_000
+export const AWAY_MS = 45_000
 
 export type ApplyResult = { game: GameBlob; error?: string }
 

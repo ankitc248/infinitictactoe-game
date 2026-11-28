@@ -189,7 +189,7 @@ async function reply() {
           <div class="outcome-actions">
             <button type="button" class="cta" @click="goAgain">Go again</button>
             <button type="button" class="secondary" @click="newGame">New game</button>
-            <button type="button" class="secondary" @click="router.push({ name: 'home' })">Home</button>
+            <button type="button" class="secondary" @click="router.push({ name: 'home' })">Leave match</button>
           </div>
         </div>
       </div>

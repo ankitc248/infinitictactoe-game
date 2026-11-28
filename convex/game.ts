@@ -180,18 +180,9 @@ export const rematch = mutation({
       seat: player.seat === "X" ? "O" : "X",
       lastSeenAt: now,
     }))
-    const nextCode = await uniqueCode(ctx)
     const rules = isRecord(game.rules) ? game.rules : {}
-    const roomId = await ctx.db.insert("rooms", {
-      code: nextCode,
-      createdAt: now,
-      updatedAt: now,
-      game: freshMatch(swapped, rules, now),
-    })
-    const created = await ctx.db.get(roomId)
-    if (!created) throw new ConvexError("Couldn't open a room. Try again.")
-    await saveGame(ctx, created, asBlob(created.game))
-    return { code: nextCode }
+    await saveGame(ctx, room, freshMatch(swapped, rules, now))
+    return { code }
   },
 })
 

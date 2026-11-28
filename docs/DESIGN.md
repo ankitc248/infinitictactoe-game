@@ -43,7 +43,7 @@ Solo play does not need an account or a network. Online play needs `VITE_CONVEX_
 
 ![App icon](screenshots/app-icon.png)
 
-The icon is the home-screen infinity set on a diagonal: a white teardrop loop, a white X in the upper loop, and a purple O in the lower loop, on the same charcoal gradient as the buttons. The favicon is `public/favicon.svg`. The installed app uses `public/icons/icon-192.png` and `public/icons/icon-512.png`.
+The icon uses the same charcoal gradient as the buttons. X is white (`#f4f4f5`) in the upper left. O is purple (`#b46bff`) in the lower right. The favicon is `public/favicon.svg`. The installed app uses `public/icons/icon-192.png` and `public/icons/icon-512.png`.
 
 ## Home
 
