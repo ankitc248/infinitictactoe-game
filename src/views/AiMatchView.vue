@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue"
 import { useRouter } from "vue-router"
 import BoardCanvas from "../components/BoardCanvas.vue"
+import ForfeitDialog from "../components/ForfeitDialog.vue"
 import HelpButton from "../components/HelpButton.vue"
 import TurnBar from "../components/TurnBar.vue"
 import { usePlayer } from "../composables/usePlayer"
@@ -17,6 +18,7 @@ const { playerId, displayName } = usePlayer()
 const mode = ref<Mode>("hard")
 const game = ref<GameBlob>(makeGame())
 const thinking = ref(false)
+const forfeitOpen = ref(false)
 const remark = ref("")
 const progress = ref("")
 const error = ref("")
@@ -39,6 +41,7 @@ const turnNumber = computed(() => {
   const played = readMarks(game.value).length
   return readStatus(game.value) === "finished" ? Math.max(1, played) : played + 1
 })
+const turnSeat = computed(() => (readStatus(game.value) === "active" && !winner.value ? turn.value : null))
 const seconds = computed(() => {
   if (readStatus(game.value) !== "active" || turn.value !== you.value) return null
   const deadline = readDeadline(game.value)
@@ -48,6 +51,7 @@ const seconds = computed(() => {
   return Math.min(TURN_LIMIT_MS / 1000, left)
 })
 const status = computed(() => {
+  if (error.value) return error.value
   if (progress.value) return progress.value
   if (thinking.value) return mode.value === "generative" ? "The local model is choosing" : "Thinking"
   if (winner.value) return ""
@@ -196,18 +200,20 @@ async function reply() {
           right-label="Opp"
           :right-symbol="modelSeat"
           :status="status"
+          :alert="!!error"
           :winner="outcomeReady ? winner : null"
           :seconds="seconds"
+          :turn-seat="turnSeat"
           :wins="youWins"
           :losses="youLosses"
           :opp-wins="oppWins"
           :opp-losses="oppLosses"
           :turn="turnNumber"
         />
-        <button v-if="!winner" type="button" class="secondary" :disabled="thinking" @click="forfeit">Forfeit</button>
+        <button type="button" class="secondary" :disabled="thinking || !!winner || readStatus(game) !== 'active'" @click="forfeitOpen = true">Forfeit</button>
         <p v-if="remark" class="lede">“{{ remark }}”</p>
-        <p v-if="error" class="error">{{ error }}</p>
       </aside>
     </div>
+    <ForfeitDialog v-if="forfeitOpen" @close="forfeitOpen = false" @confirm="forfeitOpen = false; forfeit()" />
   </main>
 </template>

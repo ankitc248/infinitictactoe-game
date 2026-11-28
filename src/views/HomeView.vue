@@ -88,10 +88,34 @@ function joinRoom(code: string) {
       <h1>infinitictactoe</h1>
     </header>
     <div class="stack">
-      <button type="button" class="cta" @click="playAi">Play vs AI</button>
-      <button type="button" class="secondary" :disabled="busy" @click="createRoom">Play vs Player (host a match)</button>
-      <button type="button" class="secondary" @click="openJoin">Join match</button>
-      <button type="button" class="secondary" @click="rulesOpen = true">How to play</button>
+      <button type="button" class="cta" @click="playAi">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="5" y="8" width="14" height="10" rx="3" />
+          <path d="M12 8V4.5M9.2 12.2h.01M14.8 12.2h.01" />
+        </svg>
+        Play vs AI
+      </button>
+      <button type="button" class="secondary" :disabled="busy" @click="createRoom">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="8" />
+          <path d="M12 8.5v7M8.5 12h7" />
+        </svg>
+        Host a match
+      </button>
+      <button type="button" class="secondary" @click="openJoin">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4.5 12h11M12 7.5 16.5 12 12 16.5" />
+        </svg>
+        Join match
+      </button>
+      <button type="button" class="secondary" @click="rulesOpen = true">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="8" />
+          <path d="M9.6 9.4a2.5 2.5 0 1 1 3.3 2.4c-.7.3-1.1.9-1.1 1.6V14.2" />
+          <circle cx="11.8" cy="16.8" r="0.7" fill="currentColor" stroke="none" />
+        </svg>
+        How to play
+      </button>
     </div>
     <p v-if="error && !joinOpen" class="error">{{ error }}</p>
     <button v-if="canInstall" type="button" class="secondary" @click="install">Add to Home Screen</button>

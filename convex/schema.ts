@@ -7,6 +7,7 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
     game: v.any(),
+    timeoutJobId: v.optional(v.id("_scheduled_functions")),
   })
     .index("by_code", ["code"])
     .index("by_updated", ["updatedAt"]),

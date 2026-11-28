@@ -15,6 +15,7 @@ const refs = {
   timeout: makeFunctionReference<"mutation">("game:timeout"),
   heartbeat: makeFunctionReference<"mutation">("game:heartbeat"),
   rematch: makeFunctionReference<"mutation">("game:rematch"),
+  clock: makeFunctionReference<"mutation">("game:clock"),
 }
 
 let client: ConvexClient | null = null
@@ -32,4 +33,5 @@ export type RoomSnapshot = {
   code: string
   game: Record<string, unknown>
   updatedAt: number
+  serverNow?: number
 } | null

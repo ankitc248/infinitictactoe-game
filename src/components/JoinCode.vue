@@ -72,8 +72,12 @@ function buildCard(code: string, qr: string) {
 <template>
   <div class="stack">
     <p class="hint share-note">Share this with your opponent</p>
-    <p class="code">{{ code }}</p>
-    <img v-if="qr" class="qr" :src="qr" alt="QR code that opens this room" />
+    <p v-if="code" class="code">{{ code }}</p>
+    <p v-else class="code" aria-hidden="true"><span class="bone code-bone" /></p>
+    <div class="qr-slot">
+      <img v-if="qr" class="qr" :src="qr" alt="QR code that opens this room" />
+      <div v-else class="bone qr-skeleton" aria-hidden="true" />
+    </div>
     <button class="secondary" type="button" @click="share">{{ note || "Share" }}</button>
   </div>
 </template>

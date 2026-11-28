@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import QRCode from "qrcode"
 import BoardCanvas from "../components/BoardCanvas.vue"
+import ForfeitDialog from "../components/ForfeitDialog.vue"
 import HelpButton from "../components/HelpButton.vue"
 import TurnBar from "../components/TurnBar.vue"
 import JoinCode from "../components/JoinCode.vue"
@@ -11,6 +12,7 @@ import { getClient, roomApi, type RoomSnapshot } from "../net/convexClient"
 import { friendlyError } from "../net/friendlyError"
 import { joinLink } from "../../shared/join"
 import { TURN_LIMIT_MS } from "../../shared/rules/apply"
+import { clockSkew, secondsLeft } from "../../shared/rules/clock"
 import { playerById, readDeadline, readMarks, readPlayers, readStatus, readTurn, readWinner } from "../../shared/rules/read"
 
 const props = defineProps<{ joining: boolean }>()
@@ -26,7 +28,9 @@ const oppWins = ref(0)
 const oppLosses = ref(0)
 const qr = ref("")
 const pending = ref(false)
+const forfeitOpen = ref(false)
 const now = ref(Date.now())
+const skew = ref(0)
 const code = computed(() => String(route.params.code ?? ""))
 
 let stop: (() => void) | null = null
@@ -34,6 +38,8 @@ let heart = 0
 let clock = 0
 let joined = false
 let timeoutPending = false
+let clockSynced = false
+let clockGeneration = 0
 let scored = false
 const SCORE_KEY = "infinitictactoe.round-score"
 
@@ -52,16 +58,16 @@ const turnNumber = computed(() => {
 const interactive = computed(
   () => status.value === "active" && me.value?.seat === readTurn(game.value) && !pending.value,
 )
+const turnSeat = computed(() => (status.value === "active" && !winner.value ? readTurn(game.value) : null))
 const seconds = computed(() => {
   if (status.value !== "active") return null
   const deadline = readDeadline(game.value)
   if (deadline === null) return null
-  const left = Math.ceil((deadline - now.value) / 1000)
-  if (left <= 0) return null
-  return Math.min(TURN_LIMIT_MS / 1000, left)
+  return secondsLeft(deadline, now.value, TURN_LIMIT_MS)
 })
 const headline = computed(() => {
-  if (!room.value && !error.value) return "Looking for the room"
+  if (error.value) return error.value
+  if (!room.value) return "Looking for the room"
   if (winner.value) return ""
   if (opponent.value && away.value) return "Player left"
   if (status.value === "lobby") return me.value?.seat === "X" ? "Player has not joined yet" : "Waiting for the host"
@@ -97,7 +103,7 @@ watch(winner, (value) => {
 
 onMounted(() => {
   clock = window.setInterval(() => {
-    now.value = Date.now()
+    now.value = serverNow()
     void claimTimeout()
   }, 200)
   void follow(code.value)
@@ -114,16 +120,40 @@ watch(code, (value) => {
   void follow(value)
 })
 
+function serverNow() {
+  return Date.now() + skew.value
+}
+
+async function syncClock() {
+  const client = getClient()
+  if (!client) return
+  const generation = ++clockGeneration
+  const sent = Date.now()
+  try {
+    const server = Number(await client.mutation(roomApi.clock, {}))
+    const received = Date.now()
+    if (generation !== clockGeneration || !Number.isFinite(server)) return
+    skew.value = clockSkew(sent, server, received)
+    clockSynced = true
+    now.value = serverNow()
+  } catch {
+    // Keep the last offset. The room snapshot can still seed one.
+  }
+}
+
 async function follow(next: string) {
   stop?.()
   window.clearInterval(heart)
   room.value = null
   qr.value = ""
+  skew.value = 0
+  clockSynced = false
   const client = getClient()
   if (!client) {
     error.value = "Add VITE_CONVEX_URL to enable online rooms."
     return
   }
+  void syncClock()
   if (props.joining && !joined) {
     joined = true
     try {
@@ -135,12 +165,18 @@ async function follow(next: string) {
     }
   }
   stop = client.onUpdate(roomApi.getByCode, { code: next }, (value) => {
-    room.value = (value as RoomSnapshot) ?? null
+    const snapshot = (value as RoomSnapshot) ?? null
+    room.value = snapshot
+    if (!clockSynced && snapshot && typeof snapshot.serverNow === "number") {
+      skew.value = snapshot.serverNow - Date.now()
+      now.value = serverNow()
+    }
     if (!room.value) error.value = "That room doesn't exist"
     else if (error.value === "Player has not joined yet" && opponentJoined(room.value.game)) error.value = ""
   })
   heart = window.setInterval(() => {
     void client.mutation(roomApi.heartbeat, { code: next, playerId }).catch(() => undefined)
+    void syncClock()
   }, 20000)
   qr.value = await QRCode.toDataURL(joinLink(next), { margin: 1, width: 320 })
 }
@@ -169,7 +205,7 @@ function opponentJoined(blob: Record<string, unknown>) {
 
 async function claimTimeout() {
   const deadline = readDeadline(game.value)
-  if (timeoutPending || status.value !== "active" || deadline === null || Date.now() + 50 < deadline) return
+  if (timeoutPending || status.value !== "active" || deadline === null || serverNow() < deadline) return
   const client = getClient()
   if (!client || !me.value) return
   timeoutPending = true
@@ -309,19 +345,23 @@ async function rematch(keepScore: boolean) {
           right-label="Opp"
           :right-symbol="opponent?.seat ?? null"
           :status="headline"
+          :alert="!!error"
           :winner="outcomeReady ? winner : null"
           :seconds="seconds"
+          :turn-seat="turnSeat"
+          :loading="!room && !error"
           :wins="youWins"
           :losses="youLosses"
           :opp-wins="oppWins"
           :opp-losses="oppLosses"
           :turn="status === 'lobby' ? null : turnNumber"
         />
-        <button v-if="status === 'active'" type="button" class="secondary" :disabled="pending" @click="forfeit">Forfeit</button>
-        <p v-if="error" class="error">{{ error }}</p>
+        <button v-if="status !== 'lobby'" type="button" class="secondary" :disabled="pending || status !== 'active'" @click="forfeitOpen = true">Forfeit</button>
         <button v-if="status === 'lobby' && me?.seat === 'X'" type="button" class="cta" :disabled="pending" @click="start">Start</button>
+        <div v-else-if="status === 'lobby' && !room && !error" class="bone bone-button" aria-hidden="true" />
         <button v-if="status === 'lobby'" type="button" class="secondary" @click="router.push({ name: 'home' })">Home</button>
       </aside>
     </div>
+    <ForfeitDialog v-if="forfeitOpen" @close="forfeitOpen = false" @confirm="forfeitOpen = false; forfeit()" />
   </main>
 </template>
