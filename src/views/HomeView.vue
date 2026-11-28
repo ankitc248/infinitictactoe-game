@@ -116,9 +116,15 @@ function joinRoom(code: string) {
         </svg>
         How to play
       </button>
+      <button v-if="canInstall" type="button" class="secondary" @click="install">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="7" y="3" width="10" height="18" rx="2.2" />
+          <path d="M12 8.2v6M9 11.2h6" />
+        </svg>
+        Add to Home Screen
+      </button>
     </div>
     <p v-if="error && !joinOpen" class="error">{{ error }}</p>
-    <button v-if="canInstall" type="button" class="secondary" @click="install">Add to Home Screen</button>
     <JoinDialog v-if="joinOpen" :error="error" @close="joinOpen = false" @submit="joinRoom" />
     <RulesDialog v-if="rulesOpen" @close="rulesOpen = false" />
   </main>

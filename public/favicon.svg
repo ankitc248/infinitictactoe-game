@@ -11,6 +11,9 @@
   </defs>
   <rect width="64" height="64" rx="14" fill="url(#bg)"/>
   <rect width="64" height="64" rx="14" fill="url(#sheen)"/>
-  <path d="M18 18 L30 30 M30 18 L18 30" fill="none" stroke="#f4f4f5" stroke-width="4" stroke-linecap="round"/>
-  <circle cx="44" cy="40" r="9" fill="none" stroke="#b46bff" stroke-width="4"/>
+  <g transform="translate(5 18.5) scale(0.27)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M100 50C74 14 20 18 16 50C20 82 74 86 100 50C126 14 180 18 184 50C180 82 126 86 100 50Z" stroke="#f4f4f5" stroke-width="5"/>
+    <path d="M48.5 43.5L61.5 56.5M61.5 43.5L48.5 56.5" stroke="#f4f4f5" stroke-width="5"/>
+    <circle cx="145" cy="50" r="6.5" stroke="#b46bff" stroke-width="5"/>
+  </g>
 </svg>

@@ -66,11 +66,15 @@ const seconds = computed(() => {
   return secondsLeft(deadline, now.value, TURN_LIMIT_MS)
 })
 const headline = computed(() => {
-  if (error.value) return error.value
+  const staleWait = error.value === "Player has not joined yet" && opponent.value
+  if (error.value && !staleWait) return error.value
   if (!room.value) return "Looking for the room"
   if (winner.value) return ""
   if (opponent.value && away.value) return "Player left"
-  if (status.value === "lobby") return me.value?.seat === "X" ? "Player has not joined yet" : "Waiting for the host"
+  if (status.value === "lobby") {
+    if (!opponent.value) return me.value?.seat === "X" ? "Player has not joined yet" : "Waiting for the host"
+    return "Both players ready"
+  }
   return me.value?.seat === readTurn(game.value) ? "Your turn" : "Opp's turn"
 })
 
@@ -193,7 +197,8 @@ async function start() {
     await client.mutation(roomApi.start, { code: code.value, playerId })
     error.value = ""
   } catch (err) {
-    error.value = friendlyError(err, "Could not start")
+    const message = friendlyError(err, "Could not start")
+    if (message !== "This match already started") error.value = message
   } finally {
     pending.value = false
   }
@@ -357,7 +362,7 @@ async function rematch(keepScore: boolean) {
           :turn="status === 'lobby' ? null : turnNumber"
         />
         <button v-if="status !== 'lobby'" type="button" class="secondary" :disabled="pending || status !== 'active'" @click="forfeitOpen = true">Forfeit</button>
-        <button v-if="status === 'lobby' && me?.seat === 'X'" type="button" class="cta" :disabled="pending" @click="start">Start</button>
+        <button v-if="status === 'lobby' && me?.seat === 'X'" type="button" class="cta" :disabled="pending || !opponent" @click="start">Start</button>
         <div v-else-if="status === 'lobby' && !room && !error" class="bone bone-button" aria-hidden="true" />
         <button v-if="status === 'lobby'" type="button" class="secondary" @click="router.push({ name: 'home' })">Home</button>
       </aside>
