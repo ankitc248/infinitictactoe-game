@@ -124,6 +124,8 @@ function place(game: GameBlob, action: PlaceAction, now: number): ApplyResult {
   if (hasLine(marks, player.seat, rules.winLength)) {
     game.winner = player.seat
     game.status = "finished"
+    game.endReason = null
+    game.forfeitSeat = null
     game.turnDeadline = null
     return { game }
   }
@@ -177,11 +179,15 @@ function start(game: GameBlob, action: StartAction, now: number): ApplyResult {
   game.marks = readMarks(game)
   game.paused = false
   game.pauseRemainingMs = null
+  game.pauseReason = null
+  game.endReason = null
+  game.forfeitSeat = null
   game.turnDeadline = now + TURN_LIMIT_MS
   return { game }
 }
 
 function forfeit(game: GameBlob, action: ForfeitAction, now: number): ApplyResult {
+  if (game.paused === true) return { game, error: "Match is paused" }
   if (readStatus(game) !== "active") return { game, error: "This match isn't active" }
   const players = readPlayers(game)
   const player = players.find((item) => item.playerId === action.playerId)
@@ -191,6 +197,9 @@ function forfeit(game: GameBlob, action: ForfeitAction, now: number): ApplyResul
   game.status = "finished"
   game.paused = false
   game.pauseRemainingMs = null
+  game.pauseReason = null
+  game.endReason = "forfeit"
+  game.forfeitSeat = player.seat
   game.turnDeadline = null
   return { game }
 }
@@ -251,6 +260,7 @@ function pauseMatch(game: GameBlob, now: number) {
   const deadline = typeof game.turnDeadline === "number" ? game.turnDeadline : null
   game.pauseRemainingMs = deadline === null ? TURN_LIMIT_MS : Math.max(0, deadline - now)
   game.paused = true
+  game.pauseReason = "left"
   game.turnDeadline = null
 }
 
@@ -259,6 +269,7 @@ function resumeMatch(game: GameBlob, now: number) {
   const remaining = typeof game.pauseRemainingMs === "number" ? Math.max(0, game.pauseRemainingMs) : TURN_LIMIT_MS
   game.paused = false
   game.pauseRemainingMs = null
+  game.pauseReason = null
   game.turnDeadline = now + remaining
 }
 

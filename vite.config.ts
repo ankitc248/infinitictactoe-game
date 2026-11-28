@@ -1,8 +1,24 @@
+import { execSync } from "node:child_process"
 import { defineConfig } from "vitest/config"
 import vue from "@vitejs/plugin-vue"
 import { VitePWA } from "vite-plugin-pwa"
 
+function buildId() {
+  try {
+    const read = (command: string) => execSync(command, { stdio: ["ignore", "pipe", "ignore"] }).toString().trim()
+    const count = read("git rev-list --count HEAD")
+    const sha = read("git rev-parse --short HEAD")
+    const dirty = read("git status --porcelain")
+    return `b${count}.${sha}${dirty ? "+" : ""}`
+  } catch {
+    return "b0"
+  }
+}
+
 export default defineConfig({
+  define: {
+    __BUILD_ID__: JSON.stringify(buildId()),
+  },
   build: {
     rollupOptions: {
       output: {

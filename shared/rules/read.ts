@@ -78,6 +78,14 @@ export function readPaused(game: GameBlob): boolean {
   return game.paused === true
 }
 
+export function readPauseReason(game: GameBlob): "left" | null {
+  return game.pauseReason === "left" ? "left" : null
+}
+
+export function readForfeitSeat(game: GameBlob): Symbol | null {
+  return game.forfeitSeat === "X" || game.forfeitSeat === "O" ? game.forfeitSeat : null
+}
+
 export function readPauseRemaining(game: GameBlob): number | null {
   return typeof game.pauseRemainingMs === "number" && Number.isFinite(game.pauseRemainingMs)
     ? game.pauseRemainingMs

@@ -4,6 +4,7 @@ import { useRouter } from "vue-router"
 import JoinDialog from "../components/JoinDialog.vue"
 import RulesDialog from "../components/RulesDialog.vue"
 import { useInstall } from "../composables/useInstall"
+import { useOnline } from "../composables/useOnline"
 import { usePlayer } from "../composables/usePlayer"
 import { convexUrl, getClient, roomApi } from "../net/convexClient"
 import { friendlyError } from "../net/friendlyError"
@@ -21,6 +22,7 @@ function xArm(cx: number, cy: number) {
 const router = useRouter()
 const { playerId, displayName } = usePlayer()
 const { canInstall, install } = useInstall()
+const online = useOnline()
 const error = ref("")
 const busy = ref(false)
 const joinOpen = ref(false)
@@ -95,14 +97,14 @@ function joinRoom(code: string) {
         </svg>
         Play vs AI
       </button>
-      <button type="button" class="secondary" :disabled="busy" @click="createRoom">
+      <button type="button" class="secondary" :disabled="busy || !online" @click="createRoom">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="8" />
           <path d="M12 8.5v7M8.5 12h7" />
         </svg>
         Host a match
       </button>
-      <button type="button" class="secondary" @click="openJoin">
+      <button type="button" class="secondary" :disabled="!online" @click="openJoin">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4.5 12h11M12 7.5 16.5 12 12 16.5" />
         </svg>

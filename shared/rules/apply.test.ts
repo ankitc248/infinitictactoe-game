@@ -154,6 +154,10 @@ describe("apply", () => {
     expect(result.error).toBeUndefined()
     expect(readWinner(result.game)).toBe("O")
     expect(readStatus(result.game)).toBe("finished")
+    expect(result.game.endReason).toBe("forfeit")
+    expect(result.game.forfeitSeat).toBe("X")
+    const paused = apply(game, { type: "leave", playerId: "o" }, now).game
+    expect(apply(paused, { type: "forfeit", playerId: "x" }, now).error).toBe("Match is paused")
   })
 
   it("opens a lobby, seats the guest, and starts", () => {
@@ -216,6 +220,7 @@ describe("apply", () => {
     )
     const left = apply(game, { type: "leave", playerId: "o" }, now + 1000)
     expect(readPaused(left.game)).toBe(true)
+    expect(left.game.pauseReason).toBe("left")
     expect(readPlayers(left.game).find((player) => player.playerId === "o")?.lastSeenAt).toBe(0)
     const returned = apply(left.game, { type: "join", playerId: "o", name: "Ona" }, now + 4000)
     expect(readPaused(returned.game)).toBe(false)

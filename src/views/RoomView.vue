@@ -14,7 +14,7 @@ import { friendlyError } from "../net/friendlyError"
 import { joinLink } from "../../shared/join"
 import { AWAY_MS, TURN_LIMIT_MS } from "../../shared/rules/apply"
 import { clockSkew, secondsLeft } from "../../shared/rules/clock"
-import { playerById, readDeadline, readMarks, readPauseRemaining, readPaused, readPlayers, readStatus, readTurn, readWinner } from "../../shared/rules/read"
+import { playerById, readDeadline, readForfeitSeat, readMarks, readPauseRemaining, readPaused, readPlayers, readStatus, readTurn, readWinner } from "../../shared/rules/read"
 
 const props = defineProps<{ joining: boolean }>()
 const route = useRoute()
@@ -83,8 +83,11 @@ const headline = computed(() => {
   const staleWait = error.value === "Player has not joined yet" && opponent.value
   if (error.value && !staleWait) return error.value
   if (!room.value) return "Looking for the room"
-  if (winner.value) return ""
-  if (held.value) return "Paused"
+  if (winner.value) {
+    if (game.value.endReason === "forfeit" && readForfeitSeat(game.value) !== me.value?.seat) return "Opp forfeited"
+    return ""
+  }
+  if (held.value) return "Paused. Player left"
   if (opponent.value && away.value) return "Player left"
   if (status.value === "lobby") {
     if (!opponent.value) return me.value?.seat === "X" ? "Player has not joined yet" : "Waiting for the host"
@@ -405,6 +408,7 @@ async function rematch(keepScore: boolean) {
         <BoardCanvas :game="game" :interactive="interactive" :preview="me?.seat ?? null" @place="onPlace" @settled="showOutcome" />
         <div v-if="winner && outcomeReady" class="outcome" :class="winner === me?.seat ? 'win' : 'loss'">
           <p class="outcome-title">{{ winner === me?.seat ? "You win" : "You lose" }}</p>
+          <p v-if="game.endReason === 'forfeit' && readForfeitSeat(game) !== me?.seat" class="lede">Opp forfeited</p>
           <div class="outcome-actions">
             <button type="button" class="cta" :disabled="pending" @click="goAgain">Go again</button>
             <button type="button" class="secondary" :disabled="pending" @click="newGame">New game</button>
@@ -439,7 +443,7 @@ async function rematch(keepScore: boolean) {
           :opp-losses="oppLosses"
           :turn="!room || status === 'lobby' ? null : turnNumber"
         />
-        <button v-if="!ended && status !== 'lobby'" type="button" class="secondary" :disabled="pending || status !== 'active'" @click="forfeitOpen = true">Forfeit</button>
+        <button v-if="!ended && status !== 'lobby'" type="button" class="secondary" :disabled="pending || paused || status !== 'active'" @click="forfeitOpen = true">Forfeit</button>
         <button v-if="!ended && status === 'lobby' && me?.seat === 'X'" type="button" class="cta" :disabled="pending || !opponent" @click="start">Start</button>
         <div v-else-if="!ended && status === 'lobby' && !room && !error" class="bone bone-button" aria-hidden="true" />
         <button v-if="!ended && (me || status !== 'lobby')" type="button" class="secondary" :disabled="pending" @click="leaveOpen = true">Leave match</button>
