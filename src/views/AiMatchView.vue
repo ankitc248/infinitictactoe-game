@@ -11,7 +11,7 @@ import { usePlayer } from "../composables/usePlayer"
 import { chooseGenerative, chooseSearch, loadLocalModel, localModelCached, localModelReady, pinModelStorage, type ModelProgress } from "../ai/engine"
 import { clearResume, readResume, saveResume, type AiMode } from "../resume"
 import { legalCells } from "../../shared/ai/search"
-import { apply, freshMatch, TURN_LIMIT_MS } from "../../shared/rules/apply"
+import { apply, COUNTDOWN_MS, freshMatch, TURN_LIMIT_MS } from "../../shared/rules/apply"
 import { playerById, readDeadline, readMarks, readPauseReason, readPaused, readPlayers, readStatus, readTurn, readWinner, type GameBlob } from "../../shared/rules/read"
 
 type Mode = AiMode
@@ -42,7 +42,7 @@ const winner = computed(() => readWinner(game.value))
 const outcomeReady = ref(false)
 let reveal = 0
 const paused = computed(() => readStatus(game.value) === "active" && readPaused(game.value))
-const count = ref<number | null>(null)
+const count = ref<string | null>(null)
 let countTimer = 0
 const interactive = computed(() => readStatus(game.value) === "active" && !paused.value && turn.value === you.value && !thinking.value)
 
@@ -192,7 +192,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.clearInterval(clock)
-  window.clearInterval(countTimer)
+  window.clearTimeout(countTimer)
   document.title = pageTitle
 })
 
@@ -223,7 +223,7 @@ function persist() {
 
 function leave() {
   left.value = true
-  window.clearInterval(countTimer)
+  window.clearTimeout(countTimer)
   count.value = null
   clearResume()
   void router.push({ name: "home" })
@@ -247,18 +247,17 @@ function queueRound(resetScore: boolean) {
     oppWins.value = 0
     oppLosses.value = 0
   }
-  count.value = 3
-  window.clearInterval(countTimer)
-  countTimer = window.setInterval(() => {
-    if (count.value === null || count.value <= 1) {
-      window.clearInterval(countTimer)
+  const beat = COUNTDOWN_MS / 2
+  count.value = "Both ready"
+  window.clearTimeout(countTimer)
+  countTimer = window.setTimeout(() => {
+    count.value = "Go"
+    countTimer = window.setTimeout(() => {
       count.value = null
       game.value = makeGame()
       error.value = ""
-      return
-    }
-    count.value -= 1
-  }, 1000)
+    }, beat)
+  }, beat)
 }
 
 function goAgain() {
@@ -374,7 +373,7 @@ async function reply() {
           </div>
         </div>
         <div v-else-if="(winner && outcomeReady) || count !== null" class="outcome" :class="winner === you ? 'win' : 'loss'">
-          <p class="outcome-title">{{ count ?? (winner === you ? "You win" : "You lose") }}</p>
+          <p :key="count ?? 'result'" class="outcome-title" :class="{ phrase: count === 'Both ready' }">{{ count ?? (winner === you ? "You win" : "You lose") }}</p>
           <div v-if="count === null" class="outcome-actions">
             <button type="button" class="cta" @click="goAgain">Go again</button>
             <button type="button" class="secondary" @click="newGame">New game</button>

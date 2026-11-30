@@ -14,7 +14,7 @@ import { clearResume, clearResumeIfRoom, readResume, saveResume } from "../resum
 import { getClient, roomApi, type RoomSnapshot } from "../net/convexClient"
 import { friendlyError } from "../net/friendlyError"
 import { joinLink } from "../../shared/join"
-import { AWAY_MS, TURN_LIMIT_MS } from "../../shared/rules/apply"
+import { AWAY_MS, COUNTDOWN_MS, TURN_LIMIT_MS } from "../../shared/rules/apply"
 import { clockSkew, secondsLeft } from "../../shared/rules/clock"
 import { playerById, readCountdownEndsAt, readDeadline, readForfeitSeat, readMarks, readPauseReason, readPauseRemaining, readPaused, readPlayers, readRematchReady, readStatus, readTurn, readWinner } from "../../shared/rules/read"
 
@@ -69,9 +69,7 @@ const count = computed(() => {
   const ends = readCountdownEndsAt(game.value)
   if (ends === null || status.value !== "finished") return null
   const left = ends - now.value
-  if (left > 2000) return 3
-  if (left > 1000) return 2
-  return 1
+  return left > COUNTDOWN_MS / 2 ? "Both ready" : "Go"
 })
 const leaving = ref(false)
 const inProgress = computed(
@@ -517,7 +515,7 @@ async function rematch(keepScore: boolean) {
           </div>
         </div>
         <div v-else-if="winner && outcomeReady" class="outcome" :class="winner === me?.seat ? 'win' : 'loss'">
-          <p class="outcome-title">{{ count ?? (winner === me?.seat ? "You win" : "You lose") }}</p>
+          <p :key="count ?? 'result'" class="outcome-title" :class="{ phrase: count === 'Both ready' }">{{ count ?? (winner === me?.seat ? "You win" : "You lose") }}</p>
           <p v-if="!count && game.endReason === 'forfeit' && readForfeitSeat(game) !== me?.seat" class="lede">Opp forfeited</p>
           <p v-else-if="!count && meReady && !oppReady" class="lede">Waiting for Opp</p>
           <p v-else-if="!count && oppReady && !meReady" class="lede">Opp is ready</p>
