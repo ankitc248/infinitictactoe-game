@@ -609,7 +609,13 @@ button.code-link svg {
   stroke-linejoin: round;
 }
 
-.turn-timer.low { color: #c43232; }
+.turn-timer.low {
+  color: #c43232;
+  transform-origin: center;
+  animation: timer-pop 0.55s cubic-bezier(0.2, 1.4, 0.4, 1) infinite;
+}
+
+.turnbar .pill:has(.turn-timer.low) { overflow: visible; }
 
 @keyframes outcome-in {
   from { opacity: 0; }
@@ -621,6 +627,11 @@ button.code-link svg {
   to { opacity: 1; transform: scale(1); }
 }
 
+@keyframes timer-pop {
+  0%, 100% { transform: scale(1); }
+  42% { transform: scale(1.45); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .outcome,
   .outcome-title,
@@ -629,7 +640,8 @@ button.code-link svg {
   .rise-leave-active,
   .infinity-spin,
   .bone,
-  .model-meter svg.spin { animation: none; }
+  .model-meter svg.spin,
+  .turn-timer.low { animation: none; }
   .board-ink path.pencil,
   .board-ink .win-line { animation: none; stroke-dashoffset: 0; }
   .board-ink g.leave { animation: none; opacity: 0; }
