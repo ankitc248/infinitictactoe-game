@@ -43,13 +43,36 @@ export function legalCells(game: GameBlob, symbol: Symbol): ChosenMove[] {
   return cells
 }
 
-export function chooseSearchMove(game: GameBlob, symbol: Symbol, strength: Strength, deadline = Date.now() + 280): ChosenMove {
+const BLUNDER_RATE: Record<Strength, number> = { easy: 0.75, hard: 0.2 }
+const SLIP_RATE: Record<Strength, number> = { easy: 0.7, hard: 0.12 }
+
+export function chooseSearchMove(
+  game: GameBlob,
+  symbol: Symbol,
+  strength: Strength,
+  deadline = Date.now() + 280,
+  random: () => number = Math.random,
+): ChosenMove {
   const cells = legalCells(game, symbol)
   if (cells.length === 0) return { x: 0, y: 0 }
   const winning = cells.find((cell) => winsOn(game, symbol, cell))
   if (winning) return winning
 
-  if (strength === "easy") return easy(game, symbol, cells)
+  const blocks = cells.filter((cell) => !opponentWinsAfter(game, symbol, cell))
+  const threatened = blocks.length > 0 && blocks.length < cells.length
+  if (threatened && random() < BLUNDER_RATE[strength]) {
+    const misses = cells.filter((cell) => !blocks.some((block) => block.x === cell.x && block.y === cell.y))
+    if (misses.length > 0) return pickAt(misses, random)
+  }
+
+  if (strength === "easy") {
+    const best = easy(game, symbol, cells)
+    if (random() < SLIP_RATE.easy) {
+      const others = cells.filter((cell) => cell.x !== best.x || cell.y !== best.y)
+      if (others.length > 0) return pickAt(others, random)
+    }
+    return best
+  }
 
   let best = easy(game, symbol, cells)
   let depth = 1
@@ -58,7 +81,18 @@ export function chooseSearchMove(game: GameBlob, symbol: Symbol, strength: Stren
     if (ranked) best = ranked
     depth += 1
   }
+  if (random() < SLIP_RATE.hard) {
+    const others = cells.filter(
+      (cell) => (cell.x !== best.x || cell.y !== best.y) && !opponentWinsAfter(game, symbol, cell),
+    )
+    if (others.length > 0) return pickAt(others, random)
+  }
   return best
+}
+
+function pickAt(cells: ChosenMove[], random: () => number): ChosenMove {
+  const index = Math.floor(random() * cells.length)
+  return cells[Math.min(cells.length - 1, Math.max(0, index))]
 }
 
 function easy(game: GameBlob, symbol: Symbol, cells: ChosenMove[]): ChosenMove {

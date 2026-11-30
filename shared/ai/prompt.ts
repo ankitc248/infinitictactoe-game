@@ -2,7 +2,8 @@ import type { ChosenMove } from "./search"
 import { ageOf, readMarks, readRules, type Symbol } from "../rules/read"
 import type { GameBlob } from "../rules/read"
 
-export const LOCAL_MODEL_ID = "Qwen2.5-0.5B-Instruct-q4f16_1-MLC"
+export const LOCAL_MODEL_ID = "SmolLM2-360M-Instruct-q4f16_1-MLC"
+export const LOCAL_MODEL_NAME = "SmolLM2 360M"
 
 export function buildPrompt(game: GameBlob, symbol: Symbol, cells: ChosenMove[], persona: string): string {
   const rules = readRules(game)
@@ -24,7 +25,7 @@ export function buildPrompt(game: GameBlob, symbol: Symbol, cells: ChosenMove[],
     board,
     "Legal moves:",
     menu,
-    'Reply with JSON only: {"pick": <index>, "line": "<short remark>"}',
+    'Reply with JSON only: {"pick": <index>}',
   ].join("\n")
 }
 

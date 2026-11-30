@@ -86,6 +86,15 @@ export function readForfeitSeat(game: GameBlob): Symbol | null {
   return game.forfeitSeat === "X" || game.forfeitSeat === "O" ? game.forfeitSeat : null
 }
 
+export function readRematchReady(game: GameBlob): string[] {
+  if (!Array.isArray(game.rematchReady)) return []
+  return game.rematchReady.filter((id): id is string => typeof id === "string")
+}
+
+export function readCountdownEndsAt(game: GameBlob): number | null {
+  return typeof game.countdownEndsAt === "number" && Number.isFinite(game.countdownEndsAt) ? game.countdownEndsAt : null
+}
+
 export function readPauseRemaining(game: GameBlob): number | null {
   return typeof game.pauseRemainingMs === "number" && Number.isFinite(game.pauseRemainingMs)
     ? game.pauseRemainingMs

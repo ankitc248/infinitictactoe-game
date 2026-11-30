@@ -2,11 +2,13 @@
 import { ref } from "vue"
 import { useRouter } from "vue-router"
 import JoinDialog from "../components/JoinDialog.vue"
+import ModelReady from "../components/ModelReady.vue"
 import RulesDialog from "../components/RulesDialog.vue"
 import { useInstall } from "../composables/useInstall"
 import { useOnline } from "../composables/useOnline"
 import { usePlayer } from "../composables/usePlayer"
 import { convexUrl, getClient, roomApi } from "../net/convexClient"
+import { clearResume, readResume, type SavedGame } from "../resume"
 import { friendlyError } from "../net/friendlyError"
 import { markGeometry } from "../markSize"
 
@@ -23,13 +25,26 @@ const router = useRouter()
 const { playerId, displayName } = usePlayer()
 const { canInstall, install } = useInstall()
 const online = useOnline()
+const saved = ref<SavedGame | null>(readResume())
 const error = ref("")
 const busy = ref(false)
 const joinOpen = ref(false)
 const rulesOpen = ref(false)
 
 function playAi() {
+  if (readResume()?.kind === "ai") clearResume()
   router.push({ name: "ai" })
+}
+
+function continueGame() {
+  const game = saved.value
+  if (!game) return
+  if (game.kind === "ai") {
+    router.push({ name: "ai" })
+    return
+  }
+  if (!online.value) return
+  router.push({ name: "room", params: { code: game.code } })
 }
 
 async function createRoom() {
@@ -71,6 +86,7 @@ function joinRoom(code: string) {
 
 <template>
   <main class="shell home">
+    <ModelReady />
     <header>
       <div class="infinity" aria-hidden="true">
         <div class="infinity-spin">
@@ -90,7 +106,14 @@ function joinRoom(code: string) {
       <h1>infinitictactoe</h1>
     </header>
     <div class="stack">
-      <button type="button" class="cta" @click="playAi">
+      <button v-if="saved" type="button" class="cta" :disabled="saved.kind === 'room' && !online" @click="continueGame">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M8 8.2A5.2 5.2 0 1 1 6.4 14" />
+          <path d="M8 4.8v3.8h3.8" />
+        </svg>
+        {{ saved.kind === "ai" ? "Continue vs AI" : "Continue match" }}
+      </button>
+      <button type="button" :class="saved ? 'secondary' : 'cta'" @click="playAi">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <rect x="5" y="8" width="14" height="10" rx="3" />
           <path d="M12 8V4.5M9.2 12.2h.01M14.8 12.2h.01" />

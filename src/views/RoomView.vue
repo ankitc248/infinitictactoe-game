@@ -8,13 +8,15 @@ import LeaveDialog from "../components/LeaveDialog.vue"
 import HelpButton from "../components/HelpButton.vue"
 import TurnBar from "../components/TurnBar.vue"
 import JoinCode from "../components/JoinCode.vue"
+import { usePageLeaveWarning } from "../composables/usePageLeaveWarning"
 import { usePlayer } from "../composables/usePlayer"
+import { clearResume, clearResumeIfRoom, readResume, saveResume } from "../resume"
 import { getClient, roomApi, type RoomSnapshot } from "../net/convexClient"
 import { friendlyError } from "../net/friendlyError"
 import { joinLink } from "../../shared/join"
 import { AWAY_MS, TURN_LIMIT_MS } from "../../shared/rules/apply"
 import { clockSkew, secondsLeft } from "../../shared/rules/clock"
-import { playerById, readDeadline, readForfeitSeat, readMarks, readPauseRemaining, readPaused, readPlayers, readStatus, readTurn, readWinner } from "../../shared/rules/read"
+import { playerById, readCountdownEndsAt, readDeadline, readForfeitSeat, readMarks, readPauseReason, readPauseRemaining, readPaused, readPlayers, readRematchReady, readStatus, readTurn, readWinner } from "../../shared/rules/read"
 
 const props = defineProps<{ joining: boolean }>()
 const route = useRoute()
@@ -47,6 +49,7 @@ let clockGeneration = 0
 let scored = false
 let hadRoom = false
 let announced = false
+let released = false
 const SCORE_KEY = "infinitictactoe.round-score"
 
 const game = computed(() => room.value?.game ?? { status: "lobby", players: [], marks: [] })
@@ -59,6 +62,22 @@ const opponent = computed(() => readPlayers(game.value).find((player) => player.
 const away = computed(() => (opponent.value ? now.value - opponent.value.lastSeenAt > AWAY_MS : false))
 const paused = computed(() => readPaused(game.value))
 const held = computed(() => status.value === "active" && paused.value)
+const readyIds = computed(() => readRematchReady(game.value))
+const meReady = computed(() => !!me.value && readyIds.value.includes(playerId))
+const oppReady = computed(() => !!opponent.value && readyIds.value.includes(opponent.value.playerId))
+const count = computed(() => {
+  const ends = readCountdownEndsAt(game.value)
+  if (ends === null || status.value !== "finished") return null
+  const left = ends - now.value
+  if (left > 2000) return 3
+  if (left > 1000) return 2
+  return 1
+})
+const leaving = ref(false)
+const inProgress = computed(
+  () => !leaving.value && !ended.value && !!room.value && !!me.value && (status.value === "lobby" || status.value === "active"),
+)
+usePageLeaveWarning(inProgress)
 const turnNumber = computed(() => {
   const played = readMarks(game.value).length
   return status.value === "finished" ? Math.max(1, played) : played + 1
@@ -84,10 +103,13 @@ const headline = computed(() => {
   if (error.value && !staleWait) return error.value
   if (!room.value) return "Looking for the room"
   if (winner.value) {
+    if (count.value) return ""
+    if (meReady.value && !oppReady.value) return "Waiting for Opp"
+    if (oppReady.value && !meReady.value) return "Opp is ready"
     if (game.value.endReason === "forfeit" && readForfeitSeat(game.value) !== me.value?.seat) return "Opp forfeited"
     return ""
   }
-  if (held.value) return "Paused. Player left"
+  if (held.value) return ""
   if (opponent.value && away.value) return "Player left"
   if (status.value === "lobby") {
     if (!opponent.value) return me.value?.seat === "X" ? "Player has not joined yet" : "Waiting for the host"
@@ -109,6 +131,7 @@ watch(winner, (value) => {
   if (value) reveal = window.setTimeout(showOutcome, 600)
   if (!value || !me.value) {
     if (!value) scored = false
+    persistRoom()
     return
   }
   if (scored) return
@@ -121,12 +144,16 @@ watch(winner, (value) => {
     oppWins.value += 1
   }
   saveScore(code.value)
+  persistRoom()
 })
+
+watch([room, ended], persistRoom)
 
 onMounted(() => {
   clock = window.setInterval(() => {
     now.value = serverNow()
     void claimTimeout()
+    void maybeBegin()
   }, 200)
   void follow(code.value)
 })
@@ -211,7 +238,10 @@ async function follow(next: string) {
       if (hadRoom) {
         ended.value = true
         error.value = ""
-      } else error.value = "That room doesn't exist"
+      } else {
+        error.value = "That room doesn't exist"
+        clearResumeIfRoom(next)
+      }
     } else {
       hadRoom = true
       ended.value = false
@@ -254,14 +284,27 @@ function opponentJoined(blob: Record<string, unknown>) {
 
 async function leave() {
   pending.value = true
+  released = true
+  leaving.value = true
   try {
     await signal("leave")
+    clearResume()
     await router.push({ name: "home" })
   } catch (err) {
+    released = false
+    leaving.value = false
+    persistRoom()
     error.value = friendlyError(err, "Could not leave")
   } finally {
     pending.value = false
   }
+}
+
+function leaveEnded() {
+  released = true
+  leaving.value = true
+  clearResume()
+  void router.push({ name: "home" })
 }
 
 function pulse() {
@@ -318,6 +361,24 @@ async function forfeit() {
   }
 }
 
+function persistRoom() {
+  if (released) return
+  if (ended.value) {
+    clearResumeIfRoom(code.value)
+    return
+  }
+  if (!room.value || !me.value) return
+  saveResume({
+    kind: "room",
+    code: code.value,
+    youWins: youWins.value,
+    youLosses: youLosses.value,
+    oppWins: oppWins.value,
+    oppLosses: oppLosses.value,
+    scored,
+  })
+}
+
 function saveScore(roomCode: string) {
   sessionStorage.setItem(
     SCORE_KEY,
@@ -338,8 +399,23 @@ function restoreScore(roomCode: string) {
   youLosses.value = 0
   oppWins.value = 0
   oppLosses.value = 0
+  const session = readSessionScore(roomCode)
+  const saved = readResume()
+  const resume = saved?.kind === "room" && saved.code === roomCode ? saved : null
+  const source = session ?? (resume
+    ? { wins: resume.youWins, losses: resume.youLosses, oppWins: resume.oppWins, oppLosses: resume.oppLosses, scored: resume.scored }
+    : null)
+  if (!source) return
+  youWins.value = source.wins ?? 0
+  youLosses.value = source.losses ?? 0
+  oppWins.value = source.oppWins ?? 0
+  oppLosses.value = source.oppLosses ?? 0
+  scored = source.scored === true
+}
+
+function readSessionScore(roomCode: string) {
   const raw = sessionStorage.getItem(SCORE_KEY)
-  if (!raw) return
+  if (!raw) return null
   try {
     const saved = JSON.parse(raw) as {
       code?: string
@@ -349,14 +425,40 @@ function restoreScore(roomCode: string) {
       oppLosses?: number
       scored?: boolean
     }
-    if (saved.code !== roomCode) return
-    youWins.value = saved.wins ?? 0
-    youLosses.value = saved.losses ?? 0
-    oppWins.value = saved.oppWins ?? 0
-    oppLosses.value = saved.oppLosses ?? 0
-    scored = saved.scored === true
+    if (saved.code !== roomCode) return null
+    return saved
   } catch {
     sessionStorage.removeItem(SCORE_KEY)
+    return null
+  }
+}
+
+let kicked: number | null = null
+
+async function resume() {
+  const client = getClient()
+  if (!client) return
+  pending.value = true
+  try {
+    await client.mutation(roomApi.resume, { code: code.value, playerId })
+  } catch (err) {
+    error.value = friendlyError(err, "Could not continue")
+  } finally {
+    pending.value = false
+  }
+}
+
+async function maybeBegin() {
+  const ends = readCountdownEndsAt(game.value)
+  if (ends === null || status.value !== "finished" || serverNow() < ends || kicked === ends) return
+  const client = getClient()
+  if (!client) return
+  kicked = ends
+  try {
+    await client.mutation(roomApi.beginRound, { code: code.value, playerId })
+  } catch (err) {
+    kicked = null
+    error.value = friendlyError(err, "Could not start the next round")
   }
 }
 
@@ -372,6 +474,7 @@ async function newGame() {
   oppWins.value = 0
   oppLosses.value = 0
   scored = false
+  persistRoom()
   await rematch(false)
 }
 
@@ -402,16 +505,25 @@ async function rematch(keepScore: boolean) {
     <div class="stage">
       <div v-if="ended" class="card stack">
         <p class="lede">This match has ended.</p>
-        <button type="button" class="secondary" @click="router.push({ name: 'home' })">Leave match</button>
+        <button type="button" class="secondary" @click="leaveEnded">Leave match</button>
       </div>
       <div v-else-if="room && status !== 'lobby'" class="board-frame">
         <BoardCanvas :game="game" :interactive="interactive" :preview="me?.seat ?? null" @place="onPlace" @settled="showOutcome" />
-        <div v-if="winner && outcomeReady" class="outcome" :class="winner === me?.seat ? 'win' : 'loss'">
-          <p class="outcome-title">{{ winner === me?.seat ? "You win" : "You lose" }}</p>
-          <p v-if="game.endReason === 'forfeit' && readForfeitSeat(game) !== me?.seat" class="lede">Opp forfeited</p>
+        <div v-if="held" class="outcome pause">
+          <p class="outcome-title">Paused</p>
+          <p v-if="readPauseReason(game) === 'left'" class="lede">Player left</p>
           <div class="outcome-actions">
-            <button type="button" class="cta" :disabled="pending" @click="goAgain">Go again</button>
-            <button type="button" class="secondary" :disabled="pending" @click="newGame">New game</button>
+            <button type="button" class="cta" :disabled="pending" @click="resume">Continue</button>
+          </div>
+        </div>
+        <div v-else-if="winner && outcomeReady" class="outcome" :class="winner === me?.seat ? 'win' : 'loss'">
+          <p class="outcome-title">{{ count ?? (winner === me?.seat ? "You win" : "You lose") }}</p>
+          <p v-if="!count && game.endReason === 'forfeit' && readForfeitSeat(game) !== me?.seat" class="lede">Opp forfeited</p>
+          <p v-else-if="!count && meReady && !oppReady" class="lede">Waiting for Opp</p>
+          <p v-else-if="!count && oppReady && !meReady" class="lede">Opp is ready</p>
+          <div v-if="!count" class="outcome-actions">
+            <button type="button" class="cta" :disabled="pending || meReady" @click="goAgain">Go again</button>
+            <button type="button" class="secondary" :disabled="pending || meReady" @click="newGame">New game</button>
             <button type="button" class="secondary" :disabled="pending" @click="leaveOpen = true">Leave match</button>
           </div>
         </div>

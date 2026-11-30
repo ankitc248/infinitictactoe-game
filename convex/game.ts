@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values"
 import { internal } from "./_generated/api"
 import type { Doc, Id } from "./_generated/dataModel"
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server"
-import { apply, createGame, freshMatch } from "../shared/rules/apply"
+import { apply, createGame, startRematch } from "../shared/rules/apply"
 import {
   isRecord,
   readDeadline,
@@ -165,24 +165,68 @@ export const heartbeat = mutation({
   },
 })
 
+export const resume = mutation({
+  args: { code: v.string(), playerId: v.string() },
+  returns: codeResult,
+  handler: async (ctx, { code, playerId }) => {
+    const room = await roomByCode(ctx, code)
+    const result = apply(asBlob(room.game), { type: "resume", playerId }, Date.now())
+    if (result.error) throw new ConvexError(result.error)
+    await saveGame(ctx, room, result.game)
+    return { code }
+  },
+})
+
 export const rematch = mutation({
   args: { code: v.string(), playerId: v.string() },
   returns: codeResult,
   handler: async (ctx, { code, playerId }) => {
     const room = await roomByCode(ctx, code)
-    const game = asBlob(room.game)
-    if (readStatus(game) !== "finished") throw new ConvexError("This match is still going")
-    const players = readPlayers(game)
-    if (!players.some((player) => player.playerId === playerId)) throw new ConvexError("You're not in this match")
+    const before = asBlob(room.game)
     const now = Date.now()
-    const swapped: Player[] = players.map((player) => ({
-      ...player,
-      seat: player.seat === "X" ? "O" : "X",
-      lastSeenAt: now,
-    }))
-    const rules = isRecord(game.rules) ? game.rules : {}
-    await saveGame(ctx, room, freshMatch(swapped, rules, now))
+    const result = apply(before, { type: "ready", playerId }, now)
+    if (result.error) throw new ConvexError(result.error)
+    await saveGame(ctx, room, result.game)
+    const endsAt = result.game.countdownEndsAt
+    if (typeof endsAt === "number" && before.countdownEndsAt !== endsAt) {
+      await ctx.scheduler.runAt(endsAt, internal.game.beginRematch, { roomId: room._id, endsAt })
+    }
     return { code }
+  },
+})
+
+export const beginRound = mutation({
+  args: { code: v.string(), playerId: v.string() },
+  returns: codeResult,
+  handler: async (ctx, { code, playerId }) => {
+    const room = await roomByCode(ctx, code)
+    const game = asBlob(room.game)
+    if (!readPlayers(game).some((player) => player.playerId === playerId)) {
+      throw new ConvexError("You're not in this match")
+    }
+    const result = startRematch(game, Date.now())
+    if (result.error) return { code }
+    await saveGame(ctx, room, result.game)
+    return { code }
+  },
+})
+
+export const beginRematch = internalMutation({
+  args: { roomId: v.id("rooms"), endsAt: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { roomId, endsAt }) => {
+    const room = await ctx.db.get(roomId)
+    if (!room) return null
+    const game = asBlob(room.game)
+    if (game.countdownEndsAt !== endsAt) return null
+    const result = startRematch(game, Date.now())
+    if (result.error === "There's still time") {
+      await ctx.scheduler.runAt(endsAt, internal.game.beginRematch, { roomId, endsAt })
+      return null
+    }
+    if (result.error) return null
+    await saveGame(ctx, room, result.game)
+    return null
   },
 })
 

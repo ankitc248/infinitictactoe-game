@@ -8,9 +8,12 @@ import {
   readMarks,
   readPlayers,
   readRules,
+  readCountdownEndsAt,
+  readRematchReady,
   readStatus,
   readTurn,
   readVersion,
+  isRecord,
 } from "./read"
 
 export type PlaceAction = { type: "place"; x: number; y: number; playerId: string }
@@ -20,10 +23,22 @@ export type HeartbeatAction = { type: "heartbeat"; playerId: string }
 export type ForfeitAction = { type: "forfeit"; playerId: string }
 export type TimeoutAction = { type: "timeout"; playerId: string }
 export type LeaveAction = { type: "leave"; playerId: string }
-export type Action = PlaceAction | JoinAction | StartAction | HeartbeatAction | ForfeitAction | TimeoutAction | LeaveAction
+export type ResumeAction = { type: "resume"; playerId: string }
+export type ReadyAction = { type: "ready"; playerId: string }
+export type Action =
+  | PlaceAction
+  | JoinAction
+  | StartAction
+  | HeartbeatAction
+  | ForfeitAction
+  | TimeoutAction
+  | LeaveAction
+  | ResumeAction
+  | ReadyAction
 
 export const TURN_LIMIT_MS = 5000
 export const AWAY_MS = 45_000
+export const COUNTDOWN_MS = 3000
 
 export type ApplyResult = { game: GameBlob; error?: string }
 
@@ -61,7 +76,29 @@ export function apply(game: GameBlob, action: Action, now: number): ApplyResult 
   if (action.type === "forfeit") return forfeit(next, action, now)
   if (action.type === "timeout") return timeout(next, action, now)
   if (action.type === "leave") return leave(next, action, now)
+  if (action.type === "resume") return resume(next, action, now)
+  if (action.type === "ready") return ready(next, action, now)
   return place(next, action, now)
+}
+
+export function startRematch(game: GameBlob, now: number): ApplyResult {
+  const next = clone(game)
+  if (readStatus(next) !== "finished") return { game: next, error: "This match is still going" }
+  const ends = readCountdownEndsAt(next)
+  if (ends === null) return { game: next, error: "Both players are not ready" }
+  if (now + 500 < ends) return { game: next, error: "There's still time" }
+  const players = readPlayers(next)
+  const readyIds = readRematchReady(next)
+  if (players.length < 2 || !players.every((player) => readyIds.includes(player.playerId))) {
+    return { game: next, error: "Both players are not ready" }
+  }
+  const swapped: Player[] = players.map((player) => ({
+    ...player,
+    seat: player.seat === "X" ? "O" : "X",
+    lastSeenAt: now,
+  }))
+  const rules = isRecord(next.rules) ? next.rules : {}
+  return { game: freshMatch(swapped, rules, now) }
 }
 
 export function winningCells(marks: Mark[], symbol: Symbol, winLength: number): Array<{ x: number; y: number }> | null {
@@ -252,7 +289,36 @@ function syncPause(game: GameBlob, playerId: string, now: number) {
   const players = readPlayers(game)
   const away = players.some((player) => player.playerId !== playerId && now - player.lastSeenAt > AWAY_MS)
   if (away) pauseMatch(game, now)
-  else resumeMatch(game, now)
+}
+
+function resume(game: GameBlob, action: ResumeAction, now: number): ApplyResult {
+  if (readStatus(game) !== "active") return { game, error: "This match isn't active" }
+  if (game.paused !== true) return { game, error: "This match isn't paused" }
+  const players = readPlayers(game)
+  if (!players.some((player) => player.playerId === action.playerId)) {
+    return { game, error: "You're not in this match" }
+  }
+  game.players = players.map((player) => ({ ...player, lastSeenAt: now }))
+  resumeMatch(game, now)
+  return { game }
+}
+
+function ready(game: GameBlob, action: ReadyAction, now: number): ApplyResult {
+  if (readStatus(game) !== "finished") return { game, error: "This match is still going" }
+  const players = readPlayers(game)
+  if (!players.some((player) => player.playerId === action.playerId)) {
+    return { game, error: "You're not in this match" }
+  }
+  const ids = readRematchReady(game)
+  if (!ids.includes(action.playerId)) ids.push(action.playerId)
+  game.rematchReady = ids
+  game.players = players.map((player) =>
+    player.playerId === action.playerId ? { ...player, lastSeenAt: now } : player,
+  )
+  if (players.every((player) => ids.includes(player.playerId)) && readCountdownEndsAt(game) === null) {
+    game.countdownEndsAt = now + COUNTDOWN_MS
+  }
+  return { game }
 }
 
 function pauseMatch(game: GameBlob, now: number) {

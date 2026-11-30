@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { AWAY_MS, apply, createGame, freshMatch, TURN_LIMIT_MS, hasLine, winningCells } from "./apply"
-import { readDeadline, readMarks, readPauseRemaining, readPaused, readPlayers, readRules, readStatus, readTurn, readWinner, type Mark } from "./read"
+import { AWAY_MS, apply, COUNTDOWN_MS, createGame, freshMatch, startRematch, TURN_LIMIT_MS, hasLine, winningCells } from "./apply"
+import { readCountdownEndsAt, readDeadline, readMarks, readPauseRemaining, readPaused, readPlayers, readRules, readStatus, readTurn, readWinner, type Mark } from "./read"
 
 const now = 1_700_000_000_000
 
@@ -205,8 +205,11 @@ describe("apply", () => {
     expect(apply(held.game, { type: "place", x: 0, y: 0, playerId: "x" }, now + 1001).error).toBe("Match is paused")
     expect(apply(held.game, { type: "timeout", playerId: "x" }, now + 1001).error).toBe("Match is paused")
     const back = apply(held.game, { type: "heartbeat", playerId: "o" }, now + 2000)
-    expect(readPaused(back.game)).toBe(false)
-    expect(readDeadline(back.game)).toBe(now + 2000 + remaining)
+    expect(readPaused(back.game)).toBe(true)
+    const resumed = apply(back.game, { type: "resume", playerId: "o" }, now + 2000)
+    expect(resumed.error).toBeUndefined()
+    expect(readPaused(resumed.game)).toBe(false)
+    expect(readDeadline(resumed.game)).toBe(now + 2000 + remaining)
   })
 
   it("pauses as soon as a player leaves", () => {
@@ -223,8 +226,26 @@ describe("apply", () => {
     expect(left.game.pauseReason).toBe("left")
     expect(readPlayers(left.game).find((player) => player.playerId === "o")?.lastSeenAt).toBe(0)
     const returned = apply(left.game, { type: "join", playerId: "o", name: "Ona" }, now + 4000)
-    expect(readPaused(returned.game)).toBe(false)
-    expect(readDeadline(returned.game)).toBe(now + 4000 + (TURN_LIMIT_MS - 1000))
+    expect(readPaused(returned.game)).toBe(true)
+    const resumed = apply(returned.game, { type: "resume", playerId: "x" }, now + 4000)
+    expect(readPaused(resumed.game)).toBe(false)
+    expect(readDeadline(resumed.game)).toBe(now + 4000 + (TURN_LIMIT_MS - 1000))
+  })
+
+  it("starts the next round only after both players are ready", () => {
+    const finished = apply(match(), { type: "forfeit", playerId: "x" }, now).game
+    const one = apply(finished, { type: "ready", playerId: "o" }, now + 10)
+    expect(one.error).toBeUndefined()
+    expect(readCountdownEndsAt(one.game)).toBeNull()
+    expect(readStatus(one.game)).toBe("finished")
+    const both = apply(one.game, { type: "ready", playerId: "x" }, now + 20)
+    expect(readCountdownEndsAt(both.game)).toBe(now + 20 + COUNTDOWN_MS)
+    expect(startRematch(both.game, now + 20).error).toBe("There's still time")
+    const next = startRematch(both.game, now + 20 + COUNTDOWN_MS)
+    expect(next.error).toBeUndefined()
+    expect(readStatus(next.game)).toBe("active")
+    expect(readWinner(next.game)).toBeNull()
+    expect(readPlayers(next.game).find((player) => player.playerId === "x")?.seat).toBe("O")
   })
 
   it("skips the turn when the 5 second clock runs out", () => {
